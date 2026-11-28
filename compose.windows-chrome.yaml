@@ -1,0 +1,9 @@
+services:
+  backend:
+    environment:
+      TRANSLATION_CHROME_CDP: 'true'
+      DOCKER_WINDOWS_CHROME_DIR: ${DOCKER_WINDOWS_CHROME_DIR:?Start with scripts/start_docker.ps1}
+    volumes:
+      - type: bind
+        source: ./.local/chrome-downloads
+        target: /chrome-downloads

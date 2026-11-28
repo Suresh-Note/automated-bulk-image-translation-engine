@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Text Translate</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0f0f1a;color:#e2e2f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:32px 16px}
+h1{font-size:1.6rem;font-weight:700;margin-bottom:28px;color:#fff;letter-spacing:.5px}
+h1 span{color:#7c6ffa}
+.card{background:#1a1a2e;border:1px solid #2a2a45;border-radius:16px;padding:28px;width:100%;max-width:900px;margin-bottom:20px}
+
+/* Language row */
+.lang-row{display:flex;gap:16px;margin-bottom:20px}
+.lang-group{flex:1}
+.lang-group label{display:block;font-size:.8rem;font-weight:600;color:#9999bb;margin-bottom:8px;text-transform:uppercase;letter-spacing:.5px}
+select{width:100%;background:#0f0f1a;border:1px solid #33334d;border-radius:10px;color:#e2e2f0;padding:11px 14px;font-size:.95rem;appearance:none;cursor:pointer;outline:none}
+select:focus{border-color:#7c6ffa}
+
+/* Drop zone */
+.drop-zone{border:2px dashed #33334d;border-radius:12px;padding:40px 20px;text-align:center;cursor:pointer;transition:all .2s;position:relative}
+.drop-zone.dragover{border-color:#7c6ffa;background:#1e1e38}
+.drop-zone input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.drop-icon{font-size:2.4rem;margin-bottom:12px}
+.drop-title{font-size:1rem;font-weight:600;margin-bottom:8px}
+.drop-hint{font-size:.8rem;color:#6666aa}
+.btn-row{display:flex;gap:10px;justify-content:center;margin-top:16px;position:relative;z-index:1}
+.btn-secondary{background:#1f1f38;border:1px solid #33334d;border-radius:10px;color:#ccc;padding:9px 18px;font-size:.85rem;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .2s}
+.btn-secondary:hover{background:#2a2a48;border-color:#7c6ffa;color:#fff}
+.btn-secondary input[type=file]{display:none}
+
+/* File list */
+.file-list-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:.82rem;color:#9999bb}
+.file-list-header .clear-btn{background:none;border:none;color:#7c6ffa;cursor:pointer;font-size:.82rem}
+.file-list-header .clear-btn:hover{text-decoration:underline}
+.file-list{max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+.file-item{display:flex;align-items:center;background:#0f0f1a;border-radius:8px;padding:9px 12px;gap:10px;font-size:.85rem}
+.file-item .file-icon{font-size:1.1rem;flex-shrink:0}
+.file-item .file-name{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#ddd}
+.file-item .file-orig{font-size:.72rem;color:#7777aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.file-item .file-size{color:#8888aa;font-size:.78rem;white-space:nowrap}
+.file-item .file-status{font-size:.8rem;min-width:70px;text-align:right}
+.file-item .remove-btn{background:none;border:none;color:#555;cursor:pointer;font-size:1rem;line-height:1;padding:0 2px;flex-shrink:0}
+.file-item .remove-btn:hover{color:#ff5555}
+.status-pending{color:#8888aa}
+.status-uploading{color:#7c6ffa}
+.status-done{color:#44cc88}
+.status-error{color:#ff5555}
+
+/* Translate button */
+.translate-btn{width:100%;padding:16px;background:linear-gradient(135deg,#7c6ffa,#5b4ee0);border:none;border-radius:12px;color:#fff;font-size:1.05rem;font-weight:700;cursor:pointer;transition:all .2s;letter-spacing:.3px;margin-top:4px}
+.translate-btn:hover:not(:disabled){background:linear-gradient(135deg,#8d82fb,#6a5ef0);transform:translateY(-1px)}
+.translate-btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+
+/* Progress */
+.progress-wrap{margin-top:12px}
+.progress-bar-bg{background:#0f0f1a;border-radius:999px;height:8px;overflow:hidden;margin:8px 0}
+.progress-bar{height:100%;background:linear-gradient(90deg,#7c6ffa,#5b4ee0);border-radius:999px;transition:width .4s ease;width:0%}
+.progress-text{font-size:.82rem;color:#9999bb;text-align:center;margin-top:4px}
+
+/* Stats row */
+.stats-row{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+.stat{flex:1;background:#0f0f1a;border-radius:10px;padding:12px 16px;text-align:center;min-width:80px}
+.stat .num{font-size:1.5rem;font-weight:700}
+.stat .lbl{font-size:.72rem;color:#9999bb;text-transform:uppercase;letter-spacing:.5px;margin-top:2px}
+.stat-success .num{color:#44cc88}
+.stat-fail .num{color:#ff5555}
+.stat-review .num{color:#ffaa33}
+.stat-total .num{color:#7c6ffa}
+
+/* Log / status messages */
+.log{font-size:.8rem;color:#8888aa;font-family:monospace;background:#0a0a15;border-radius:8px;padding:12px;max-height:140px;overflow-y:auto;margin-top:10px;line-height:1.6}
+.log .log-ok{color:#44cc88}
+.log .log-err{color:#ff5555}
+.log .log-info{color:#7c6ffa}
+
+/* Result links */
+.result-links{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.result-link{background:#1a1a2e;border:1px solid #33334d;border-radius:10px;padding:10px 18px;color:#7c6ffa;text-decoration:none;font-size:.85rem;font-weight:600;transition:all .2s}
+.result-link:hover{background:#2a2a48;color:#fff}
+
+/* Alert */
+.alert{border-radius:10px;padding:12px 16px;margin-top:10px;font-size:.85rem}
+.alert-error{background:#2a0f0f;border:1px solid #662222;color:#ff8888}
+.alert-success{background:#0f2a1a;border:1px solid #226644;color:#88ffbb}
+
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+
+<h1><span>&#128248;</span> Image Text Translate</h1>
+
+<div class="card">
+  <!-- Language selectors -->
+  <div class="lang-row">
+    <div class="lang-group">
+      <label>Source Language</label>
+      <select id="srcLang">
+        <option value="auto">Detect language</option>
+        <option value="zh">Chinese</option>
+        <option value="fr">French</option>
+        <option value="de">German</option>
+        <option value="ja">Japanese</option>
+        <option value="ko">Korean</option>
+        <option value="ru">Russian</option>
+        <option value="es">Spanish</option>
+        <option value="ar">Arabic</option>
+        <option value="hi">Hindi</option>
+        <option value="pt">Portuguese</option>
+        <option value="it">Italian</option>
+      </select>
+    </div>
+    <div class="lang-group">
+      <label>Target Language</label>
+      <select id="tgtLang">
+        <option value="en">English</option>
+        <option value="zh">Chinese</option>
+        <option value="fr">French</option>
+        <option value="de">German</option>
+        <option value="ja">Japanese</option>
+        <option value="ko">Korean</option>
+        <option value="ru">Russian</option>
+        <option value="es">Spanish</option>
+        <option value="ar">Arabic</option>
+        <option value="hi">Hindi</option>
+        <option value="pt">Portuguese</option>
+        <option value="it">Italian</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Drop zone -->
+  <div class="drop-zone" id="dropZone">
+    <input type="file" id="fileInputMain" multiple accept="image/jpeg,image/jpg,image/png,image/webp">
+    <div class="drop-icon">&#9729;</div>
+    <div class="drop-title">Drop images here</div>
+    <div class="drop-hint">JPG, JPEG, PNG, WebP &nbsp;&middot;&nbsp; Any filename accepted &nbsp;&middot;&nbsp; Up to 100 images</div>
+    <div class="btn-row">
+      <label class="btn-secondary" onclick="event.stopPropagation()">
+        &#128247; Choose images
+        <input type="file" multiple accept="image/jpeg,image/jpg,image/png,image/webp" onchange="addFiles(this.files)">
+      </label>
+      <label class="btn-secondary" onclick="event.stopPropagation()">
+        &#128193; Choose folder
+        <input type="file" multiple webkitdirectory accept="image/jpeg,image/jpg,image/png,image/webp" onchange="addFiles(this.files)">
+      </label>
+    </div>
+  </div>
+</div>
+
+<!-- File list card (hidden when empty) -->
+<div class="card hidden" id="fileListCard">
+  <div class="file-list-header">
+    <span id="fileCount">0 images selected</span>
+    <button class="clear-btn" onclick="clearFiles()">Clear all</button>
+  </div>
+  <div class="file-list" id="fileList"></div>
+</div>
+
+<!-- Translate button card -->
+<div class="card">
+  <button class="translate-btn" id="translateBtn" onclick="startTranslation()">Translate Images</button>
+  <div id="alertBox" class="hidden"></div>
+</div>
+
+<!-- Progress card (hidden initially) -->
+<div class="card hidden" id="progressCard">
+  <div style="font-weight:600;margin-bottom:10px;color:#ccc;">&#9654; Translation Progress</div>
+  <div class="progress-wrap">
+    <div class="progress-bar-bg"><div class="progress-bar" id="progressBar"></div></div>
+    <div class="progress-text" id="progressText">Starting...</div>
+  </div>
+  <div class="stats-row">
+    <div class="stat stat-total"><div class="num" id="statTotal">0</div><div class="lbl">Total</div></div>
+    <div class="stat stat-success"><div class="num" id="statDone">0</div><div class="lbl">Done</div></div>
+    <div class="stat stat-review"><div class="num" id="statReview">0</div><div class="lbl">Review</div></div>
+    <div class="stat stat-fail"><div class="num" id="statFail">0</div><div class="lbl">Failed</div></div>
+  </div>
+  <div class="log" id="logBox"></div>
+  <div class="result-links hidden" id="resultLinks"></div>
+</div>
+
+<script>
+const API = '';  // same origin
+let selectedFiles = [];   // {file, id}
+let fileIdCounter = 0;
+
+// ── File selection ─────────────────────────────────────
+function isImageFile(f) {
+  const ext = f.name.split('.').pop().toLowerCase();
+  return ['jpg','jpeg','png','webp'].includes(ext);
+}
+
+function addFiles(fileList) {
+  const added = [];
+  for (const f of fileList) {
+    if (!isImageFile(f)) continue;
+    if (selectedFiles.length >= 100) break;
+    // Avoid exact duplicates by name+size
+    const dup = selectedFiles.some(x => x.file.name === f.name && x.file.size === f.size);
+    if (!dup) added.push({file: f, id: ++fileIdCounter, status: 'pending'});
+  }
+  selectedFiles = [...selectedFiles, ...added];
+  renderFileList();
+}
+
+function removeFile(id) {
+  selectedFiles = selectedFiles.filter(x => x.id !== id);
+  renderFileList();
+}
+
+function clearFiles() {
+  selectedFiles = [];
+  renderFileList();
+  hideAlert();
+}
+
+function fmt(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024*1024) return (bytes/1024).toFixed(0) + ' KB';
+  return (bytes/1024/1024).toFixed(1) + ' MB';
+}
+
+function renderFileList() {
+  const card = document.getElementById('fileListCard');
+  const list = document.getElementById('fileList');
+  const count = document.getElementById('fileCount');
+  if (selectedFiles.length === 0) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const total = selectedFiles.reduce((s,x) => s + x.file.size, 0);
+  count.textContent = `${selectedFiles.length} / 100 selected \u00b7 ${fmt(total)}`;
+  list.innerHTML = selectedFiles.map(item => {
+    const icon = item.file.name.endsWith('.png') ? '&#128247;' : '&#127758;';
+    let statusHtml = '';
+    if (item.status === 'uploading') statusHtml = '<span class="status-uploading">uploading...</span>';
+    else if (item.status === 'done') statusHtml = `<span class="status-done">\u2713 ${item.savedName || ''}</span>`;
+    else if (item.status === 'error') statusHtml = '<span class="status-error">failed</span>';
+    else statusHtml = '<span class="status-pending">pending</span>';
+    return `<div class="file-item" id="fi-${item.id}">
+      <span class="file-icon">${icon}</span>
+      <div style="flex:1;min-width:0">
+        <div class="file-name">${escHtml(item.file.name)}</div>
+      </div>
+      <span class="file-size">${fmt(item.file.size)}</span>
+      <span class="file-status">${statusHtml}</span>
+      <button class="remove-btn" onclick="removeFile(${item.id})">&#215;</button>
+    </div>`;
+  }).join('');
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Drag and drop ──────────────────────────────────────
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragover'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+dz.addEventListener('drop', e => {
+  e.preventDefault();
+  dz.classList.remove('dragover');
+  addFiles(e.dataTransfer.files);
+});
+document.getElementById('fileInputMain').addEventListener('change', function(){ addFiles(this.files); });
+
+// ── Alert helpers ──────────────────────────────────────
+function showAlert(msg, type='error') {
+  const box = document.getElementById('alertBox');
+  box.className = 'alert ' + (type === 'error' ? 'alert-error' : 'alert-success');
+  box.textContent = msg;
+  box.classList.remove('hidden');
+}
+function hideAlert() { document.getElementById('alertBox').classList.add('hidden'); }
+
+// ── Log helpers ────────────────────────────────────────
+function log(msg, cls='') {
+  const box = document.getElementById('logBox');
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+// ── Main workflow ──────────────────────────────────────
+async function startTranslation() {
+  hideAlert();
+  if (selectedFiles.length === 0) { showAlert('Add at least one image file.'); return; }
+
+  const btn = document.getElementById('translateBtn');
+  btn.disabled = true;
+  document.getElementById('progressCard').classList.remove('hidden');
+  document.getElementById('resultLinks').classList.add('hidden');
+  document.getElementById('logBox').innerHTML = '';
+
+  const srcLang = document.getElementById('srcLang').value;
+  const tgtLang = document.getElementById('tgtLang').value;
+
+  // ── Phase 1: Upload files ──
+  setProgress(0, `Uploading ${selectedFiles.length} image(s)...`);
+  log('Starting upload phase...', 'log-info');
+
+  const uploadedNames = [];
+  for (let i = 0; i < selectedFiles.length; i++) {
+    const item = selectedFiles[i];
+    item.status = 'uploading';
+    updateFileStatus(item);
+
+    const form = new FormData();
+    form.append('file', item.file, item.file.name);
+    try {
+      const res = await fetch(`${API}/upload`, { method: 'POST', body: form });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      item.status = 'done';
+      item.savedName = data.filename;
+      uploadedNames.push(data.filename);
+      log(`Uploaded: ${item.file.name}  ->  ${data.filename}`, 'log-ok');
+    } catch (e) {
+      item.status = 'error';
+      log(`Failed to upload ${item.file.name}: ${e.message}`, 'log-err');
+    }
+    updateFileStatus(item);
+    setProgress(Math.round((i+1)/selectedFiles.length*25), `Uploaded ${i+1}/${selectedFiles.length}...`);
+  }
+
+  if (uploadedNames.length === 0) {
+    showAlert('All uploads failed. Check the backend is running at ' + window.location.origin);
+    btn.disabled = false;
+    return;
+  }
+
+  // ── Phase 2: Submit batch ──
+  log(`Submitting batch of ${uploadedNames.length} image(s)...`, 'log-info');
+  setProgress(28, 'Submitting translation batch...');
+  let batch;
+  try {
+    const res = await fetch(`${API}/batches`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ files: uploadedNames, source_language: srcLang, target_language: tgtLang })
+    });
+    if (!res.ok) { const e = await res.json().catch(()=>{}); throw new Error(e?.detail || `HTTP ${res.status}`); }
+    batch = await res.json();
+  } catch(e) {
+    showAlert('Batch submission failed: ' + e.message);
+    btn.disabled = false;
+    return;
+  }
+  log(`Batch created: ${batch.id}`, 'log-ok');
+  updateStats(batch);
+
+  // ── Phase 3: Poll until done ──
+  log('Translating images via Google Translate...', 'log-info');
+  while (batch.poll) {
+    await sleep(5000);
+    try {
+      const res = await fetch(`${API}/batches/${batch.id}`);
+      batch = await res.json();
+      const done = batch.total - (batch.counts.pending + batch.counts.running);
+      const pct  = 28 + Math.round(done/batch.total*55);
+      setProgress(pct, `Translating... ${done}/${batch.total} complete`);
+      updateStats(batch);
+      log(`${batch.status}: pending=${batch.counts.pending} running=${batch.counts.running} review=${batch.counts.needs_review} failed=${batch.counts.failed}`);
+    } catch(e) { log('Poll error: ' + e.message, 'log-err'); }
+  }
+  log(`Translation finished. Status: ${batch.status}`, 'log-ok');
+
+  // ── Phase 4: Auto-approve all needs_review ──
+  const toReview = (batch.images || []).filter(img => img.status === 'needs_review');
+  if (toReview.length > 0) {
+    log(`Auto-approving ${toReview.length} image(s)...`, 'log-info');
+    setProgress(84, `Approving ${toReview.length} image(s)...`);
+    let approved = 0;
+    for (const img of toReview) {
+      try {
+        const res = await fetch(`${API}/batches/${batch.id}/images/${img.position}/review`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({decision: 'approve', note: 'Auto-approved via web UI'})
+        });
+        if (res.ok) { approved++; log(`Approved (${approved}/${toReview.length}): ${img.filename}`, 'log-ok'); }
+        else { log(`Could not approve ${img.filename}`, 'log-err'); }
+      } catch(e) { log(`Approve error: ${e.message}`, 'log-err'); }
+    }
+  } else {
+    log('No images needed review.', 'log-ok');
+  }
+
+  // ── Phase 5: Final status and download links ──
+  const res2 = await fetch(`${API}/batches/${batch.id}`);
+  batch = await res2.json();
+  updateStats(batch);
+  setProgress(100, 'Complete!');
+
+  const links = document.getElementById('resultLinks');
+  links.classList.remove('hidden');
+  links.innerHTML = `
+    <a class="result-link" href="${API}/batches/${batch.id}/report/csv" download>&#128196; CSV Report</a>
+    <a class="result-link" href="${API}/batches/${batch.id}/report/json" download>&#128196; JSON Report</a>
+    ${batch.links?.zip ? `<a class="result-link" href="${API}${batch.links.zip.replace(window.location.origin,'')}" download>&#128230; Download ZIP</a>` : ''}
+    <a class="result-link" href="${API}/batches/${batch.id}" target="_blank">&#128279; Batch Status</a>
+  `;
+
+  if (batch.counts?.failed > 0) {
+    showAlert(`${batch.counts.failed} image(s) failed. See report for details.`, 'error');
+  } else {
+    showAlert(`All done! ${batch.counts?.succeeded || 0} image(s) translated successfully.`, 'success');
+  }
+
+  btn.disabled = false;
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function setProgress(pct, text) {
+  document.getElementById('progressBar').style.width = pct + '%';
+  document.getElementById('progressText').textContent = text;
+}
+
+function updateStats(batch) {
+  const c = batch.counts || {};
+  document.getElementById('statTotal').textContent  = batch.total || 0;
+  document.getElementById('statDone').textContent   = (c.succeeded||0) + (c.reused||0);
+  document.getElementById('statReview').textContent = c.needs_review || 0;
+  document.getElementById('statFail').textContent   = c.failed || 0;
+}
+
+function updateFileStatus(item) {
+  const el = document.getElementById('fi-' + item.id);
+  if (!el) return;
+  const statusEl = el.querySelector('.file-status');
+  if (item.status === 'uploading') statusEl.innerHTML = '<span class="status-uploading">uploading...</span>';
+  else if (item.status === 'done') statusEl.innerHTML = `<span class="status-done">\u2713 ${escHtml(item.savedName||'')}</span>`;
+  else if (item.status === 'error') statusEl.innerHTML = '<span class="status-error">failed</span>';
+}
+</script>
+</body>
+</html>

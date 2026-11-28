@@ -1,0 +1,27 @@
+FROM python:3.13-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/playwright \
+    BACKEND_PORT=8000 \
+    DATA_DIR=/var/lib/image-translate/data \
+    TRANSLATION_HEADLESS=true \
+    TRANSLATION_CHROME_CDP=false \
+    TRANSLATION_DEBUG=false
+
+WORKDIR /app
+COPY requirements.txt .
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install --timeout 60 --retries 5 -r requirements.txt
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=120000 python -m playwright install --with-deps firefox \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 translator \
+    && useradd --uid 10001 --gid translator --create-home translator \
+    && install -d -o translator -g translator /var/lib/image-translate /var/lib/image-translate/data /var/lib/image-translate/data/output
+
+COPY backend/ ./backend/
+
+USER 10001:10001
+EXPOSE 8000
+CMD ["python", "-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

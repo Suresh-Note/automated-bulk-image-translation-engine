@@ -1,0 +1,13 @@
+# Install the Firefox build after installing these packages: python -m playwright install firefox
+# Install n8n separately with: npm.cmd install --global n8n@2
+
+playwright==1.65.2
+pillow
+fastapi
+pydantic>=2
+uvicorn
+python-dotenv
+pytest
+httpx
+python-multipart
+PyJWT[crypto]

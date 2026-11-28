@@ -1,0 +1,195 @@
+:root {
+  color-scheme: light;
+  --background: #f3f4f8;
+  --foreground: #171722;
+  --card: #fff;
+  --card-foreground: #171722;
+  --popover: #fff;
+  --popover-foreground: #171722;
+  --primary: #5140d4;
+  --primary-foreground: #fff;
+  --muted: #efeff5;
+  --muted-foreground: #545564;
+  --border: #dfe0e9;
+  --input: #ced0df;
+  --ring: #6252de;
+  --translator-shadow: #17134515;
+  --translator-field: #fbfbfe;
+  --translator-drop-border: #8d8ca1;
+  --translator-drop-hover: #f2efff;
+  --translator-icon: #5542db;
+  --translator-action: var(--primary);
+  --translator-action-hover: #4433c3;
+  --translator-progress: #6552e0;
+  --translator-review: #edeef4;
+  --connection-online: #168554;
+  --connection-offline: #b56718;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #0a0a0b;
+  --foreground: #eeeeef;
+  --card: #111112;
+  --card-foreground: #eeeeef;
+  --popover: #18181b;
+  --popover-foreground: #eeeeef;
+  --primary: #5545e8;
+  --primary-foreground: #fff;
+  --muted: #232326;
+  --muted-foreground: #b8b8bf;
+  --border: #303033;
+  --input: #353539;
+  --ring: #8277ff;
+  --translator-shadow: #0004;
+  --translator-field: #101011;
+  --translator-drop-border: #626269;
+  --translator-drop-hover: #1a1730;
+  --translator-icon: #8176ff;
+  --translator-action: #5140e3;
+  --translator-action-hover: #6050f1;
+  --translator-progress: #7366ff;
+  --translator-review: #09090a;
+  --connection-online: #39ce91;
+  --connection-offline: #f3ac61;
+}
+
+html,
+body {
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+
+.translation-panel {
+  box-shadow: 0 14px 48px var(--translator-shadow);
+}
+
+.brand-icon {
+  color: var(--translator-icon);
+}
+
+.connection {
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.connection:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.connection-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #797980;
+}
+
+.connection-dot.online {
+  background: var(--connection-online);
+}
+
+.connection-dot.offline {
+  background: var(--connection-offline);
+}
+
+.language-trigger {
+  border-color: var(--input);
+  background: var(--translator-field);
+}
+
+.drop-zone {
+  border: 1px dashed var(--translator-drop-border);
+  background: var(--translator-field);
+  transition: border-color 150ms, background 150ms;
+}
+
+.drop-zone.is-dragging {
+  border-color: var(--ring);
+  background: var(--translator-drop-hover);
+}
+
+.translate-button {
+  background: var(--translator-action);
+}
+
+.translate-button:hover {
+  background: var(--translator-action-hover);
+}
+
+.batch-progress [data-slot="progress-indicator"] {
+  border-radius: 999px;
+  background: var(--translator-progress);
+}
+
+.result-thumbnail {
+  display: block;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 5px;
+  background: var(--muted);
+}
+
+.result-preview {
+  cursor: zoom-in;
+}
+
+.result-preview:hover {
+  background: var(--muted);
+}
+
+.review-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #000b;
+}
+
+.review-dialog,
+.history-dialog {
+  position: fixed;
+  z-index: 51;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 24px 80px #0008;
+}
+
+.history-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(640px, calc(100dvh - 24px));
+}
+
+.review-dialog {
+  width: min(1040px, calc(100vw - 24px));
+  height: min(760px, calc(100dvh - 24px));
+}
+
+.review-dialog.is-expanded {
+  width: calc(100vw - 12px);
+  height: calc(100dvh - 12px);
+}
+
+.review-image-area {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  place-items: center;
+  overflow: hidden;
+  padding: 8px;
+  background: var(--translator-review);
+}
+
+.review-image-area img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}

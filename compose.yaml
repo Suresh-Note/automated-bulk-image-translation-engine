@@ -1,0 +1,93 @@
+name: image-text-translate
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 2m
+    shm_size: 256mb
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      AUTH_MODE: ${AUTH_MODE:-supabase}
+      BACKEND_PORT: '8000'
+      DATA_DIR: /var/lib/image-translate/data
+      TRANSLATION_CHROME_CDP: 'false'
+      TRANSLATION_HEADLESS: 'true'
+      TRANSLATION_DEBUG: ${DOCKER_TRANSLATION_DEBUG:-false}
+    volumes:
+      - translation-data:/var/lib/image-translate
+    healthcheck:
+      test: ['CMD', 'python', '-c', 'from urllib.request import urlopen; urlopen("http://127.0.0.1:8000/health", timeout=3).close()']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    init: true
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${DOCKER_APP_PORT:-3100}:3000'
+    environment:
+      APP_ORIGIN: ${DOCKER_APP_ORIGIN:-http://127.0.0.1:${DOCKER_APP_PORT:-3100}}
+      AUTH_MODE: ${AUTH_MODE:-supabase}
+      AUTH_REQUIRE_MFA: ${AUTH_REQUIRE_MFA:-false}
+      AUTH_SELF_REGISTRATION: ${AUTH_SELF_REGISTRATION:-true}
+      AUTH_GOOGLE_ENABLED: ${AUTH_GOOGLE_ENABLED:-false}
+      AUTH_TURNSTILE_SITE_KEY: ${AUTH_TURNSTILE_SITE_KEY:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+    volumes:
+      - type: volume
+        source: translation-data
+        target: /var/lib/image-translate/data/output
+        read_only: true
+        volume:
+          subpath: data/output
+          nocopy: true
+    healthcheck:
+      test: ['CMD', 'node', '-e', 'fetch("http://127.0.0.1:3000/api/health").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  n8n:
+    image: n8nio/n8n:2.49.8
+    init: true
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${DOCKER_N8N_PORT:-5680}:5678'
+    environment:
+      N8N_EDITOR_BASE_URL: http://localhost:${DOCKER_N8N_PORT:-5680}
+      N8N_DIAGNOSTICS_ENABLED: 'false'
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: 'true'
+      GENERIC_TIMEZONE: Asia/Kolkata
+      TZ: Asia/Kolkata
+    volumes:
+      - workflow-data:/home/node/.n8n
+      - type: bind
+        source: ./workflows/image_translation.json
+        target: /opt/image-translate/workflow.json
+        read_only: true
+    healthcheck:
+      test: ['CMD', 'node', '-e', 'fetch("http://127.0.0.1:5678/healthz").then(r=>process.exit(r.ok?0:1),()=>process.exit(1))']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+volumes:
+  translation-data:
+  workflow-data:

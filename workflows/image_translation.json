@@ -1,0 +1,481 @@
+{
+  "name": "Image_Translate",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -304,
+        -208
+      ],
+      "id": "fcc67e07-1e27-4ea2-aaf0-0c3a272f33d3",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "url": "http://127.0.0.1:8000/health",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -128,
+        -208
+      ],
+      "id": "db0634a2-8a2d-4c1c-8c4b-ae3c4f9bac11",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "url": "http://127.0.0.1:8000/inputs",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        80,
+        -208
+      ],
+      "id": "97d7afbe-6db5-4da4-aaa9-2bdb8ebd84b4",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b87dad65-b244-449a-a581-cdae53efacb3",
+              "name": "files",
+              "value": "={{ [\"ad_1.jpg\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "2d302b25-d30e-42d1-9c3b-14d4f71293f4",
+              "name": "target_language",
+              "value": "en",
+              "type": "string"
+            },
+            {
+              "id": "da2069f2-f10b-44b2-abd1-a97dafeaa722",
+              "name": "request_key",
+              "value": "={{ \"n8n:\" + $workflow.id + \":\" + $execution.id }}",
+              "type": "string"
+            },
+            {
+              "id": "6504f568-d419-48c7-9f17-b270726fe9c6",
+              "name": "poll_started_ms",
+              "value": "={{ $now.toMillis() }}",
+              "type": "number"
+            },
+            {
+              "id": "eae7a130-b9ff-4f14-9c9b-2295510f3654",
+              "name": "source_language",
+              "value": "auto",
+              "type": "string"
+            },
+            {
+              "id": "e76d10ba-b908-431f-ba3a-b6d71181deb2",
+              "name": "process_all_inputs",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "8de82f20-3a45-4589-ab77-97ad7685595c",
+              "name": "available_files",
+              "value": "={{ $json.files }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        272,
+        -208
+      ],
+      "id": "3677b4fb-4aa4-4bde-b0c7-195dfd3bfc2d",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/batches",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { files: $json.process_all_inputs ? $json.available_files : $json.files, source_language: $json.source_language, target_language: $json.target_language, request_key: $json.request_key } }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        416,
+        -208
+      ],
+      "id": "2d22bd66-9bcc-4ff8-b84e-378d5170d128",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        576,
+        -208
+      ],
+      "id": "ee80deb2-e2cf-49ea-899a-7b65d9524009",
+      "name": "Wait",
+      "webhookId": "01a1d678-b85f-4a1a-9548-4e23b166b857"
+    },
+    {
+      "parameters": {
+        "url": "={{ $(\"HTTP Request2\").first().json.links.status }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -288,
+        16
+      ],
+      "id": "e59e6ae0-9d54-4782-9375-485fa357f228",
+      "name": "HTTP Request3"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c22573f8-f851-450e-a8e8-9a58ede6ad2d",
+              "leftValue": "={{ $json.poll === true && $now.toMillis() < $('Edit Fields').first().json.poll_started_ms + Math.max(15, $json.total * 5) * 60 * 1000 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -128,
+        16
+      ],
+      "id": "6827e7f2-6ede-4cd8-9756-5e263a290d81",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d00c3724-87e8-4d3c-aef5-b2e9c29ba728",
+              "name": "batch_id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "d1e4ae0a-aed5-4815-b329-afccf2e8e0ab",
+              "name": "status",
+              "value": "={{ $json.poll ? \"timed_out\" : ($json.status === \"queued\" && $json.provider_pause ? \"paused\" : $json.status) }}",
+              "type": "string"
+            },
+            {
+              "id": "35316ae8-9ff9-40e2-a8de-13736643071d",
+              "name": "total",
+              "value": "={{ $json.total }}",
+              "type": "number"
+            },
+            {
+              "id": "91c685ac-7214-4329-b5df-bd7ee1c482aa",
+              "name": "succeeded",
+              "value": "={{ $json.counts.succeeded }}",
+              "type": "number"
+            },
+            {
+              "id": "817c4c3b-17d4-4252-8d2c-5869ef042475",
+              "name": "failed",
+              "value": "={{ $json.counts.failed }}",
+              "type": "number"
+            },
+            {
+              "id": "72068e48-10a5-4e5f-8426-e24215379a88",
+              "name": "reused",
+              "value": "={{ $json.counts.reused }}",
+              "type": "number"
+            },
+            {
+              "id": "9f0ecf39-507b-4d87-9e4e-60557af88447",
+              "name": "zip_url",
+              "value": "={{ $json.links.zip || \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "3996bbb8-137d-48af-8970-27492cf20764",
+              "name": "report_url",
+              "value": "={{ $json.links.report_csv }}",
+              "type": "string"
+            },
+            {
+              "id": "7ed47bd1-e53c-4cba-8978-2cd15e5a74ed",
+              "name": "needs_review",
+              "value": "={{ $json.counts.needs_review }}",
+              "type": "number"
+            },
+            {
+              "id": "199fe67f-ca0f-452e-a870-7883f1e8beb8",
+              "name": "already_target",
+              "value": "={{ $json.counts.already_target }}",
+              "type": "number"
+            },
+            {
+              "id": "7d5e6ae6-9712-487a-b94a-ded454a1b161",
+              "name": "batch_status_url",
+              "value": "={{ $json.links.status }}",
+              "type": "string"
+            },
+            {
+              "id": "75c9ccb2-dcdf-4f7d-9bb5-06a55a6b1fd5",
+              "name": "pause_reason",
+              "value": "={{ $json.pause_reason || $json.provider_pause?.pause_reason || \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "81bbdbac-2c23-4820-8165-d78f10258f71",
+              "name": "source_language",
+              "value": "={{ $json.source_language }}",
+              "type": "string"
+            },
+            {
+              "id": "101e3a11-bbe3-4883-9203-5e550ae8e636",
+              "name": "target_language",
+              "value": "={{ $json.target_language }}",
+              "type": "string"
+            },
+            {
+              "id": "e3376448-5372-4139-a8f3-04715e807350",
+              "name": "image_results",
+              "value": "={{ ($json.images ?? []).map(image => {\n  const screenshots = image.evidence?.screenshots ?? [];\n  const preferred = image.error_code ? '04-failure.png' : '03-translated-preview.png';\n  return {\n    filename: image.filename,\n    status: image.status,\n    browser_screenshot_path: screenshots.find(path => path.endsWith(preferred)) ?? screenshots[screenshots.length - 1] ?? null,\n    candidate_url: image.review?.candidate ?? null,\n    review_url: image.review?.submit ?? null,\n    error_code: image.error_code ?? null,\n    error: image.error ?? null\n  };\n}) }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        96,
+        112
+      ],
+      "id": "16eea6a0-597f-4234-9304-f6e200061252",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "b61b39dd-c0da-4b1f-888b-b483eafd550a",
+              "leftValue": "={{ $json.failed > 0 || ![\"completed\", \"already_target\", \"needs_review\"].includes($json.status) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        320,
+        112
+      ],
+      "id": "84456a2e-fca4-4589-8d75-d530367be039",
+      "name": "Batch needs attention"
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "={{ (() => {\n  const failedImage = $json.image_results.find(image => image.error);\n  const reason = $json.pause_reason || (failedImage ? failedImage.filename + ' [' + failedImage.error_code + '] ' + failedImage.error : '');\n  const summary = 'Batch ' + $json.status + ' (' + $json.failed + ' of ' + $json.total + ' images failed)';\n  return [summary, reason, $json.batch_status_url].filter(Boolean).join(' | ');\n})() }}"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        552,
+        64
+      ],
+      "id": "6e6e1e56-0672-418f-b0cc-10c506db7130",
+      "name": "Stop and report batch failure"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request3": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [
+        [
+          {
+            "node": "Batch needs attention",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Batch needs attention": {
+      "main": [
+        [
+          {
+            "node": "Stop and report batch failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b8831b6f-275d-47f8-9a64-9c23b79bb0d6",
+  "meta": {
+    "instanceId": "94fd2bdfb80be234f3d4b61378b1bccd9163776b5b0e2a9669628313d0538388"
+  },
+  "nodeGroups": [],
+  "id": "IzJYNr8hxFuttpOg",
+  "tags": []
+}
