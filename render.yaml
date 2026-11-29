@@ -14,5 +14,3 @@ services:
         sync: false
       - key: AUTH_ADMIN_USER_ID
         sync: false
-      - key: SUPABASE_SECRET_KEY
-        sync: false

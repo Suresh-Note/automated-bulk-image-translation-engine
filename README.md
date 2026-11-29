@@ -26,7 +26,7 @@ For a cloud deployment, publish the frontend through a trusted HTTPS proxy, set 
 The Render Blueprint creates one **Free** Docker Web Service. Next.js listens on Render's public port. FastAPI and the Linux Chrome worker share the container and listen on its loopback interface. The app uses the FastAPI queue for browser uploads. Run n8n separately if you use the exported workflow.
 
 1. In Render, choose **New → Blueprint** and select this GitHub repository and the branch containing `render.yaml`.
-2. Enter the values from your local `.env` for `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `AUTH_ADMIN_USER_ID`, and `SUPABASE_SECRET_KEY` in Render's environment prompts. Keep the secret key in Render's environment settings.
+2. Enter the values from your local `.env` for `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `AUTH_ADMIN_USER_ID` in Render's environment prompts. To enable Supabase account management from the admin dashboard, add `SUPABASE_SECRET_KEY` to the service's private environment settings.
 3. After Render assigns the HTTPS URL, set it as the Supabase Site URL and add the exact `https://<service>.onrender.com/api/auth/callback` redirect URL. The service uses Render's assigned URL automatically. If you configure a custom hostname, set `APP_ORIGIN` to its HTTPS origin and update the Supabase settings.
 4. Open the HTTPS link and sign in. Test a single image through upload, translation, and download before sharing the service.
 
