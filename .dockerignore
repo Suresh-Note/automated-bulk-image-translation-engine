@@ -3,9 +3,6 @@
 !backend/
 backend/**
 !backend/*.py
-!scripts/
-scripts/**
-!scripts/start_render.sh
 !frontend/
 frontend/**
 !frontend/app/
