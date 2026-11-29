@@ -130,6 +130,21 @@ test("submits the selected language, polls progress, and shows the image and dow
   expect(screen.getByRole("link", { name: "CSV report" }).getAttribute("href")).toBe(`${api}/${batch.id}/report`);
 });
 
+test("stops polling and allows another upload if the active batch disappears", async () => {
+  backend((url, init) => {
+    if (url === api && init?.method === "POST") {
+      return response({ ...batch, status: "queued", poll: true, images: [] }, 202);
+    }
+    if (url === `${api}/${batch.id}/progress`) return response({ detail: "Batch not found." }, 404);
+  });
+  const user = await openWorkspace();
+  await user.upload(screen.getByLabelText("Image files"), file("ad.png"));
+  await user.click(screen.getByRole("button", { name: "Translate Images" }));
+  await screen.findByText("This batch is no longer available. Upload the images again to start a new batch.", {}, { timeout: 5000 });
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Choose images" }).disabled).toBe(false);
+  expect(sessionStorage.getItem("image-translate.batch")).toBeNull();
+});
+
 test("opens private history and toggles light and dark mode", async () => {
   backend((url) => url === api + "/history" ? response({ batches: [], next: null }) : undefined);
   const user = await openWorkspace();

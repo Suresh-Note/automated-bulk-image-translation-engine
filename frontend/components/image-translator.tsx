@@ -11,10 +11,15 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getJson, isUploadImage, languageLabel, languages, maxUploadBytes, queueLabel, translationApi, type Batch, type BatchProgress } from "@/lib/translation";
+import { getJson, isUploadImage, languageLabel, languages, maxUploadBytes, queueLabel, translationApi, TranslationRequestError, type Batch, type BatchProgress } from "@/lib/translation";
 import { clipboardImages, droppedImages, selectedImages, uploadKey, uploadSize, type UploadImage, type UploadSource } from "@/lib/upload";
 
 const batchStorageKey = "image-translate.batch";
+const batchUnavailableMessage = "This batch is no longer available. Upload the images again to start a new batch.";
+
+function isBatchUnavailable(error: unknown) {
+  return error instanceof TranslationRequestError && (error.status === 404 || error.status === 410);
+}
 
 function rememberBatch(id?: string) {
   try {
@@ -80,7 +85,13 @@ export function ImageTranslator({ account }: { account?: Account }) {
     const options = { signal: controller.signal };
     async function loadBatch() {
       const saved = id && /^[a-f0-9]{32}$/.test(id)
-        ? await getJson<Batch>(translationApi + "/" + id, options).catch(() => null)
+        ? await getJson<Batch>(translationApi + "/" + id, options).catch((error: unknown) => {
+          if (!controller.signal.aborted && isBatchUnavailable(error)) {
+            rememberBatch();
+            setMessage(batchUnavailableMessage);
+          }
+          return null;
+        })
         : null;
       if (saved || controller.signal.aborted) return saved;
       const latest = await getJson<{ batch: Batch | null }>(translationApi + "/latest", options);
@@ -126,8 +137,15 @@ export function ImageTranslator({ account }: { account?: Account }) {
         setBatch((current) => current && current.id === batchId ? details ?? { ...current, ...progress } : current);
         const next = details ?? progress;
         if (next.poll || next.queue) timer = setTimeout(refresh, next.poll ? 1600 : 5000);
-      } catch {
-        if (!controller.signal.aborted) timer = setTimeout(refresh, 3000);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (isBatchUnavailable(error)) {
+          rememberBatch();
+          setBatch(null);
+          setMessage(batchUnavailableMessage);
+          return;
+        }
+        timer = setTimeout(refresh, 3000);
       }
     }
     timer = setTimeout(refresh, 1200);

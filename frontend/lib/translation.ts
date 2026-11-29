@@ -8,13 +8,21 @@ export function isUploadImage(file: File) {
     && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(name);
 }
 
+export class TranslationRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function getJson<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options);
   if (response.status === 401 && typeof window !== "undefined") {
     window.dispatchEvent(new Event("image-translate:sign-in-required"));
   }
   const body = await response.json().catch(() => null);
-  if (!response.ok || !body) throw new Error(body?.detail ?? "The request did not finish. Please try again.");
+  if (!response.ok || !body) {
+    throw new TranslationRequestError(body?.detail ?? "The request did not finish. Please try again.", response.status);
+  }
   return body;
 }
 

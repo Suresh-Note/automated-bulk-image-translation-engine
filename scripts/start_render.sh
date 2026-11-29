@@ -9,7 +9,6 @@ if [[ $(id -u) == 0 ]]; then
 fi
 
 export APP_ORIGIN=${APP_ORIGIN:-${RENDER_EXTERNAL_URL:-http://127.0.0.1:${PORT}}}
-export DISPLAY=:99
 runtime_dir=$(mktemp -d)
 children=()
 
@@ -25,16 +24,18 @@ trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-Xvfb "$DISPLAY" -screen 0 1280x900x24 -nolisten tcp > "$runtime_dir/display.log" 2>&1 &
+Xvfb -displayfd 3 -screen 0 1280x900x24 -nolisten tcp \
+    3>"$runtime_dir/display" > "$runtime_dir/display.log" 2>&1 &
 children+=("$!")
 for ((attempt=0; attempt<50; attempt++)); do
-    [[ ! -S /tmp/.X11-unix/X99 ]] || break
+    [[ ! -s "$runtime_dir/display" ]] || break
     sleep 0.1
 done
-if [[ ! -S /tmp/.X11-unix/X99 ]]; then
+if [[ ! -s "$runtime_dir/display" ]]; then
     cat "$runtime_dir/display.log" >&2
     exit 1
 fi
+export DISPLAY=":$(< "$runtime_dir/display")"
 
 google-chrome --no-sandbox --disable-dev-shm-usage --no-first-run --no-default-browser-check \
     --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
