@@ -5,7 +5,7 @@ if [[ $(id -u) == 0 ]]; then
     install -d -o translator -g translator "$(dirname "$DATA_DIR")" "$DATA_DIR"
     install -d -m 1777 /tmp/.X11-unix
     export HOME=/home/translator
-    exec setpriv --reuid=translator --regid=translator --clear-groups "$0"
+    exec setpriv --reuid=translator --regid=translator --clear-groups /usr/bin/tini -- "$0"
 fi
 
 export APP_ORIGIN=${APP_ORIGIN:-${RENDER_EXTERNAL_URL:-http://127.0.0.1:${PORT}}}
