@@ -115,6 +115,17 @@ def test_member_translates_downloads_and_reopens_history(workspace):
         page.get_by_role("button", name="Translation history").click()
         expect(page.get_by_role("dialog", name="Translation history").get_by_text("browser-ad.png")).to_be_visible()
         page.get_by_role("button", name="Close history").click()
+        remove = page.get_by_role("button", name="Remove translation of browser-ad.png")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        remove.click()
+        expect(remove).to_be_visible()
+        page.once("dialog", lambda dialog: dialog.accept())
+        remove.click()
+        expect(remove).to_have_count(0)
+        latest = page.request.get(url + "/api/translate/latest").json()["batch"]
+        assert latest["images"][0]["status"] == "removed"
+        assert page.request.get(f"{url}/api/translate/{batch['id']}/archive").status == 409
+        assert page.request.get(f"{url}/api/translate/{batch['id']}/image/1").status == 404
         assert page.request.get(url + "/api/admin").status == 403
         page.get_by_role("button", name="Sign out").click()
         expect(page.get_by_role("heading", name="Welcome back")).to_be_visible()

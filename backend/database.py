@@ -481,7 +481,7 @@ class Database:
             status = "needs_review"
         elif counts.get("failed"):
             status = "completed_with_errors" if counts.get("succeeded") or counts.get("reused") else "failed"
-        elif counts.get("succeeded") or counts.get("reused"):
+        elif counts.get("succeeded") or counts.get("reused") or counts.get("removed"):
             status = "completed"
         else:
             status = "already_target"

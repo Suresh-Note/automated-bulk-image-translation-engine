@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { ChevronLeft, ChevronRight, Download, FileImage, LoaderCircle, Maximize, Minimize, Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileImage, LoaderCircle, Maximize, Minimize, Search, Trash2, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { imageExtensions, translationApi, type Batch } from "@/lib/translation";
+import { getJson, imageExtensions, translationApi, type Batch } from "@/lib/translation";
 
 function downloadFile(url: string, filename: string) {
   const link = document.createElement("a");
@@ -45,7 +45,8 @@ const filters = [
   ["already_target", "Already in target language"],
 ] as const;
 
-export function BatchResults({ batch }: { batch: Batch }) {
+export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (batch: Batch) => void }) {
+  const [removing, setRemoving] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [position, setPosition] = useState<number | null>(null);
@@ -101,6 +102,19 @@ export function BatchResults({ batch }: { batch: Batch }) {
     }
   }
 
+  async function removeResult(imagePosition: number, filename: string) {
+    if (!window.confirm(`Remove the translation of “${filename}” from this batch and future ZIP downloads? Your original image will be kept.`)) return;
+    setRemoving(true);
+    setDownloadError("");
+    try {
+      onUpdate(await getJson<Batch>(baseUrl + "/image/" + imagePosition, { method: "DELETE" }));
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : "Could not remove the translation.");
+    } finally {
+      setRemoving(false);
+    }
+  }
+
   async function saveAll() {
     setPreparing(true);
     setDownloadError("");
@@ -131,7 +145,7 @@ export function BatchResults({ batch }: { batch: Batch }) {
             <a href={baseUrl + "/report"}><Download aria-hidden="true" />CSV report</a>
           </Button>
           {translated.length > 0 && (
-            <Button size="sm" type="button" disabled={preparing || batch.counts.running > 0}
+            <Button size="sm" type="button" disabled={preparing || removing || batch.counts.running > 0}
               onClick={() => void saveAll()}>
               {preparing ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
               {preparing ? "Preparing ZIP…" : "Download all PNGs"}
@@ -189,6 +203,11 @@ export function BatchResults({ batch }: { batch: Batch }) {
               <Button variant="ghost" size="icon-sm" aria-label={"Download " + image.filename + " as PNG"}
                 title="Download PNG" onClick={() => void saveImage(image.position, image.filename)}>
                 <Download aria-hidden="true" />
+              </Button>
+              <Button variant="ghost" size="icon-sm" disabled={removing || preparing}
+                aria-label={"Remove translation of " + image.filename} title="Remove translation"
+                onClick={() => void removeResult(image.position, image.filename)}>
+                <Trash2 aria-hidden="true" />
               </Button>
             </li>
           );

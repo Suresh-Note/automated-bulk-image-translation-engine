@@ -107,6 +107,24 @@ async function readTranslation(request: Request, { params }: Context) {
   }
 }
 
+export async function DELETE(request: Request, { params }: Context) {
+  try {
+    const { parts = [] } = await params;
+    const [id, action, position] = parts;
+    const auth = await authSettings();
+    requireSameOrigin(request, auth);
+    if (parts.length !== 3 || !/^[a-f0-9]{32}$/.test(id) || action !== "image" || !/^\d+$/.test(position)) {
+      throw new ApiError("Result not found.", 404);
+    }
+    const { backend } = await projectSettings();
+    const { request: api } = await authorizedBackend(backend, auth);
+    const response = await api(`/batches/${id}/images/${position}/result`, { method: "DELETE" });
+    return Response.json(publicBatch(await response.json()), { headers: privateHeaders });
+  } catch (error) {
+    return reply(error);
+  }
+}
+
 export async function POST(request: Request, { params }: Context) {
   try {
     const { parts = [] } = await params;

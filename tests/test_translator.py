@@ -263,6 +263,19 @@ def test_translates_image_and_saves_actual_download_format(
     assert list(output_dir.iterdir()) == [result.output_path]
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_browser_network_logging_is_opt_in_and_hostname_only(translate, monkeypatch, capsys, enabled):
+    monkeypatch.delenv("TRANSLATION_NETWORK_DEBUG", raising=False)
+    if enabled:
+        monkeypatch.setenv("TRANSLATION_NETWORK_DEBUG", "true")
+    translate()
+    lines = capsys.readouterr().out.splitlines()
+    network = [line.split() for line in lines if line.startswith("NET ")]
+    assert bool(network) == enabled
+    assert all(len(fields) == 4 and fields[-1] == "127.0.0.1" for fields in network)
+    assert not any(line.startswith("CONSOLE") for line in lines)
+
+
 def test_rejects_a_page_with_a_non_image_file_input(translate, site, output_dir):
     site.accepts_images = False
 

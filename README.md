@@ -183,6 +183,7 @@ Edit `.env` in the project folder to change settings. On a fresh setup, create `
 | TRANSLATION_HEADLESS | false |
 | TRANSLATION_CHROME_CDP | false |
 | TRANSLATION_DEBUG | true |
+| TRANSLATION_NETWORK_DEBUG | false (enable for browser network event types, HTTP status and hostnames) |
 
 For installed Chrome, set `TRANSLATION_CHROME_CDP=true` in `.env`. The backend launcher starts a dedicated local Chrome instance and each translation uses an isolated browser context. For CLI-only use, start Chrome once with the following command.
 

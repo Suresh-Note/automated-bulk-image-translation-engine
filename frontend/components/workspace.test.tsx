@@ -145,6 +145,28 @@ test("stops polling and allows another upload if the active batch disappears", a
   expect(sessionStorage.getItem("image-translate.batch")).toBeNull();
 });
 
+test("reconnects to the same batch after a progress outage", async () => {
+  let polls = 0;
+  let submissions = 0;
+  backend((url, init) => {
+    if (url === api && init?.method === "POST") {
+      submissions++;
+      return response({ ...batch, status: "running", poll: true, images: [] }, 202);
+    }
+    if (url === `${api}/${batch.id}/progress`) {
+      return ++polls === 1 ? response({}, 503) : response(batch);
+    }
+    if (url === `${api}/${batch.id}`) return response(batch);
+  });
+  const user = await openWorkspace();
+  await user.upload(screen.getByLabelText("Image files"), file("ad.png"));
+  await user.click(screen.getByRole("button", { name: "Translate Images" }));
+  await screen.findByText(/Connection lost/, {}, { timeout: 4000 });
+  await screen.findByRole("button", { name: "Review ad.png" }, { timeout: 6000 });
+  expect(screen.queryByText(/Connection lost/)).toBeNull();
+  expect(submissions).toBe(1);
+}, 12000);
+
 test("opens private history and toggles light and dark mode", async () => {
   backend((url) => url === api + "/history" ? response({ batches: [], next: null }) : undefined);
   const user = await openWorkspace();

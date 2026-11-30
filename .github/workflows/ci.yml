@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   application:
@@ -56,3 +56,34 @@ jobs:
           persist-credentials: false
       - run: docker compose config --quiet
       - run: docker compose build backend frontend
+
+  oracle:
+    name: Deploy to Oracle VM
+    needs: [application, containers]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ORACLE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    concurrency: oracle-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy tested source over SSH
+        env:
+          VM_HOST: ${{ vars.ORACLE_HOST }}
+          VM_USER: ${{ vars.ORACLE_USER }}
+          SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          HOST_KEYS: ${{ secrets.ORACLE_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$VM_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$VM_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          umask 077
+          key=$(mktemp)
+          hosts=$(mktemp)
+          trap 'rm -f "$key" "$hosts"' EXIT
+          printf '%s\n' "$SSH_KEY" >"$key"
+          printf '%s\n' "$HOST_KEYS" >"$hosts"
+          remote=(ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" "$VM_USER@$VM_HOST")
+          dir="image-translate/releases/$GITHUB_SHA"
+          git archive "$GITHUB_SHA" | "${remote[@]}" "set -eu; umask 077; mkdir -p '$dir'; tar -x -C '$dir'; cd '$dir'; bash scripts/deploy_oracle.sh"

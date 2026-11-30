@@ -58,6 +58,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
   const [maxFiles, setMaxFiles] = useState(100);
   const [connection, setConnection] = useState<"checking" | "online" | "offline">("checking");
   const [connectionAttempt, setConnectionAttempt] = useState(0);
+  const [disconnectedBatch, setDisconnectedBatch] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [reading, setReading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -122,6 +123,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
   const batchId = batch?.id;
   const wasPolling = Boolean(batch?.poll);
   const shouldPoll = !jobUpdate && Boolean(batch?.poll || batch?.queue);
+  const reconnecting = Boolean(batchId && shouldPoll && disconnectedBatch === batchId);
   useEffect(() => {
     if (!batchId || !shouldPoll) return;
     const controller = new AbortController();
@@ -129,12 +131,13 @@ export function ImageTranslator({ account }: { account?: Account }) {
     async function refresh() {
       try {
         const url = translationApi + "/" + batchId;
-        const options = { signal: controller.signal };
+        const options = { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) };
         const progress = await getJson<BatchProgress>(url + "/progress", options);
         if (controller.signal.aborted) return;
         const details = !progress.poll && (wasPolling || !progress.queue) ? await getJson<Batch>(url, options) : null;
         if (controller.signal.aborted) return;
         setBatch((current) => current && current.id === batchId ? details ?? { ...current, ...progress } : current);
+        setDisconnectedBatch(null);
         const next = details ?? progress;
         if (next.poll || next.queue) timer = setTimeout(refresh, next.poll ? 1600 : 5000);
       } catch (error) {
@@ -145,6 +148,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
           setMessage(batchUnavailableMessage);
           return;
         }
+        setDisconnectedBatch(batchId ?? null);
         timer = setTimeout(refresh, 3000);
       }
     }
@@ -291,8 +295,8 @@ export function ImageTranslator({ account }: { account?: Account }) {
             <button type="button" onClick={() => { setConnection("checking"); setConnectionAttempt((attempt) => attempt + 1); }}
               className="connection flex min-h-7 items-center gap-1.5 rounded-md px-2 text-xs"
               title="Check the translation backend">
-              <span className={"connection-dot " + connection} aria-hidden="true" />
-              {connection === "checking" ? "Checking" : connection === "online" ? "Backend online" : "Backend offline"}
+              <span className={"connection-dot " + (reconnecting ? "offline" : connection)} aria-hidden="true" />
+              {reconnecting ? "Reconnecting" : connection === "checking" ? "Checking" : connection === "online" ? "Backend online" : "Backend offline"}
             </button>
             <ThemeToggle />
             {account && <Button type="button" variant="ghost" size="icon" disabled={account.busy} onClick={account.onSignOut}
@@ -387,7 +391,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
           <Button className="translate-button h-12 w-full rounded-lg font-semibold" type="button" disabled={uploadDisabled}
             onClick={() => void translate()}>
             {(busy || reading) && <LoaderCircle className="animate-spin" aria-hidden="true" />}
-            {submitting ? "Submitting images…" : busy ? "Translating images…" : reading ? "Reading images…" : "Translate Images"}
+              {submitting ? "Submitting images…" : reconnecting ? "Reconnecting…" : busy ? "Translating images…" : reading ? "Reading images…" : "Translate Images"}
           </Button>
           {connection === "offline" && (
             <p className="text-sm text-muted-foreground">Start the backend with <code>translate_images.cmd backend</code>, then check the connection above.</p>
@@ -396,6 +400,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
         </div>
 
         <section aria-labelledby="progress-heading" className="border-t px-4 py-5 sm:px-5">
+            {reconnecting && <p role="status" className="mb-3 text-sm">Connection lost. Reconnecting to your batch…</p>}
           <div className="mb-3 flex justify-between gap-2 text-sm">
             <h2 id="progress-heading" ref={resultsHeading} tabIndex={-1} className="scroll-mt-5 font-semibold">Batch progress</h2>
             <span className="tabular-nums">{restoring && !batch && !files.length ? "Loading results…" : processed + " / " + total}</span>
@@ -423,7 +428,8 @@ export function ImageTranslator({ account }: { account?: Account }) {
           {batch?.artifacts_expired_at && <p className="mt-2 text-sm text-muted-foreground">Saved images expired. Batch history and the CSV report are still available.</p>}
         </section>
 
-        {batch && !batch.poll && <BatchResults key={batch.id} batch={batch} />}
+        {batch && !batch.poll && <BatchResults key={batch.id} batch={batch}
+          onUpdate={(updated) => setBatch((current) => current?.id === updated.id ? updated : current)} />}
       </Card>
     </main>
   );

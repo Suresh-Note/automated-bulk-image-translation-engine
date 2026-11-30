@@ -733,6 +733,7 @@ class BatchService:
     def completed_file(self, batch: dict, kind: str) -> Path:
         path = self.folder("reports", batch["owner_id"]) / f"{batch['id']}.{kind}"
         with self.artifact_lock:
+            batch = self.snapshot(batch["id"])
             if path.is_file() and path.stat().st_mtime >= batch["updated_at"]:
                 return path
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1075,6 +1076,26 @@ def create_app(settings: Settings = SETTINGS, translation_session=browser_sessio
             raise HTTPException(409, "Could not restore the batch for retry.") from error
         service.wake.set()
         return batch
+
+    @private.delete("/batches/{batch_id}/images/{position}/result")
+    def remove_result(batch_id: str, position: int, owner: Owner) -> dict:
+        service = batches()
+        with service.review_lock, service.artifact_lock:
+            item = service.review_image(batch_id, position)
+            if item["status"] == "removed":
+                return service.snapshot(batch_id)
+            if item["status"] not in {"needs_review", "succeeded", "reused"} or not item["output_path"]:
+                raise HTTPException(409, "This image has no translated result to remove.")
+            path = (service.root / item["output_path"]).resolve()
+            folders = [service.folder(kind, owner) / batch_id / f"{position:03d}" for kind in ("review", "output")]
+            if path.parent not in folders:
+                raise HTTPException(409, "The stored result path is invalid.")
+            for suffix in ("png.zip", "zip", "json", "csv"):
+                (service.folder("reports", owner) / f"{batch_id}.{suffix}").unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
+            service.db.review_job(batch_id, position, expected=item["status"], outcome="removed",
+                                  note="Translated result removed by user.", output_path=None, error_code=None)
+            return service.snapshot(batch_id)
 
     @private.get("/batches/{batch_id}/images/{position}/original")
     def get_review_original(batch_id: str, position: int, owner: Owner) -> FileResponse:

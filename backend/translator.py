@@ -291,13 +291,13 @@ async def _download_translation(
         return "ready" if await download.first.is_visible() else None
 
     page.on("response", record_restriction)
-    page.on(
-        "response",
-        lambda response: print("NET", response.status, response.request.resource_type, response.url[:110])
-        if response.request.resource_type in ("fetch", "xhr") else None,
-    )
-    page.on("requestfailed", lambda request: print("REQFAIL", request.url[:110], request.failure))
-    page.on("console", lambda message: print("CONSOLE", message.text[:150]))
+    if os.getenv("TRANSLATION_NETWORK_DEBUG", "").lower() == "true":
+        page.on(
+            "response",
+            lambda response: print("NET", response.status, response.request.resource_type, urlsplit(response.url).hostname)
+            if response.request.resource_type in ("fetch", "xhr") else None,
+        )
+        page.on("requestfailed", lambda request: print("REQFAIL", request.resource_type, urlsplit(request.url).hostname))
     stage = "open Google Translate Images"
     translation_start = download_start = None
     try:

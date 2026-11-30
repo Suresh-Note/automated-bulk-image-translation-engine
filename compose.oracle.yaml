@@ -1,0 +1,27 @@
+services:
+  backend:
+    environment:
+      AUTH_MODE: supabase
+      SUPABASE_URL: ${SUPABASE_URL:?Set the Supabase project URL}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?Set the Supabase publishable key}
+  frontend:
+    environment:
+      AUTH_MODE: supabase
+      APP_ORIGIN: https://${APP_DOMAIN:?Set the public DNS hostname}
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+    command: ["caddy", "reverse-proxy", "--from", "${APP_DOMAIN:?Set the public DNS hostname}", "--to", "frontend:3000"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - tls-data:/data
+      - tls-config:/config
+
+volumes:
+  tls-data:
+  tls-config:
