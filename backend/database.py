@@ -356,6 +356,21 @@ class Database:
         with self._transaction(write=True) as connection:
             connection.execute("INSERT INTO batch_requests VALUES (?, ?, ?)", (key, batch_id, request_body))
 
+    @staticmethod
+    def _remaining_images(connection: sqlite3.Connection, owner: str) -> int:
+        row = connection.execute(
+            """SELECT monthly_quota - (SELECT COUNT(*) FROM jobs j JOIN batches b ON b.id=j.batch_id
+               WHERE b.owner_id=? AND b.created_at>=?) FROM members WHERE id=? AND enabled=1""",
+            (owner, month_start(), owner),
+        ).fetchone()
+        if row is None:
+            raise MemberLimitError("Your workspace access is disabled.")
+        return max(0, row[0])
+
+    def remaining_images(self, owner: str) -> int:
+        with self._transaction() as connection:
+            return self._remaining_images(connection, owner)
+
     def create_batch(
         self, batch_id: str, target: str, request_key: str | None,
         request_body: str, inputs: list[tuple[str, str]], manifest_hash: str,
@@ -364,15 +379,9 @@ class Database:
         now = time()
         with self._transaction(write=True) as connection:
             if enforce_quota:
-                member = connection.execute("SELECT monthly_quota FROM members WHERE id=? AND enabled=1", (owner,)).fetchone()
-                if member is None:
-                    raise MemberLimitError("Your workspace access is disabled.")
-                used = connection.execute(
-                    """SELECT COUNT(*) FROM jobs j JOIN batches b ON b.id=j.batch_id
-                       WHERE b.owner_id=? AND b.created_at>=?""", (owner, month_start()),
-                ).fetchone()[0]
-                if used + len(inputs) > member["monthly_quota"]:
-                    raise MemberLimitError(f"Monthly image quota reached. Images remaining this month: {max(0, member['monthly_quota'] - used)}.")
+                remaining = self._remaining_images(connection, owner)
+                if len(inputs) > remaining:
+                    raise MemberLimitError(f"Monthly image quota reached. Images remaining this month: {remaining}.")
             connection.execute(
                 """INSERT INTO batches
                    (id, target_language, request_key, request_body, status, created_at, updated_at,

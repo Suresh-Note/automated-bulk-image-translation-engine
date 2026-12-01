@@ -12,6 +12,9 @@ export class ApiError extends Error {
 }
 
 export async function projectEnvironment() {
+  if (process.env.BACKEND_URL && process.env.APP_ORIGIN) {
+    return { root: "/", read: (key: string) => process.env[key] };
+  }
   const root = path.resolve(process.cwd(), "..");
   const settings: NodeJS.Dict<string> = await readFile(path.join(root, ".env"), "utf8")
     .then(parseEnv)
@@ -55,7 +58,7 @@ export async function backendRequest(backend: string, endpoint: string, options?
       signal: options?.signal ?? AbortSignal.timeout(options?.method === "POST" ? 120000 : 10000),
     });
   } catch {
-    throw new ApiError("Start the translation backend with translate_images.cmd backend, then try again.", 503);
+    throw new ApiError("The translation service is unavailable. Reconnect and try again.", 503);
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);

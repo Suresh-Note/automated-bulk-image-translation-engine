@@ -6,7 +6,7 @@ import { Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { getJson, queueLabel, type QueueStatus } from "@/lib/translation";
+import { getJson, queueLabel, TranslationRequestError, type QueueStatus } from "@/lib/translation";
 
 type JobSummary = { id: string; email: string | null; status: string; priority: number; total: number; processed: number };
 
@@ -24,12 +24,17 @@ const field = "h-9 min-w-0 rounded-md border border-input bg-background px-2 tex
 export function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [data, setData] = useState<Dashboard>();
   const [error, setError] = useState("");
+  const [offline, setOffline] = useState(false);
   const [saving, setSaving] = useState(false);
   const [add, setAdd] = useState(false);
   const [existing, setExisting] = useState(false);
   const refresh = useCallback(() => getJson<Dashboard>("/api/admin", { cache: "no-store" }).then(
-    setData,
-    (error: unknown) => setError(error instanceof Error ? error.message : "Could not load the dashboard."),
+    (dashboard) => { setData(dashboard); setOffline(false); },
+    (error: unknown) => {
+      const unavailable = error instanceof TranslationRequestError && error.status === 503;
+      setOffline(unavailable);
+      setError(unavailable ? "" : error instanceof Error ? error.message : "Could not load the dashboard.");
+    },
   ), []);
 
   useEffect(() => {
@@ -74,6 +79,9 @@ export function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
           </div>
         </header>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {offline && <p role="alert" className="text-sm text-destructive">
+          Translation service unavailable. Check the backend on the host. For a local Windows installation, run <code>translate_images.cmd backend</code>.
+        </p>}
         {!data && <Button variant="outline" className="w-fit" onClick={() => void refresh()}><RefreshCw aria-hidden="true" /> Refresh dashboard</Button>}
         {data && (
           <>

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: image-text-translate-api
+    runtime: docker
+    dockerfilePath: ./deploy/render/Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - { key: AUTH_MODE, value: supabase }
+      - { key: TRANSLATION_HEADLESS, value: "true" }
+      - { key: TRANSLATION_DEBUG, value: "false" }
+      - { key: SUPABASE_URL, sync: false }
+      - { key: SUPABASE_PUBLISHABLE_KEY, sync: false }
+      - { key: AUTH_ADMIN_USER_ID, sync: false }

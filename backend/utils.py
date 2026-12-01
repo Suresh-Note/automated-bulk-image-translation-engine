@@ -75,10 +75,11 @@ def output_image_name(original: Path, image_format: str) -> str:
     return f"{original.stem}{_EXTENSION_BY_FORMAT[image_format]}"
 
 
-def available_translations(images: list[dict]) -> list[dict]:
+def available_translations(images: list[dict], *, approved_only: bool = False) -> list[dict]:
     return [
         item for item in images
         if item["status"] in {"needs_review", "succeeded", "reused"} and item["output_path"]
+        and (not approved_only or (item["status"] in {"succeeded", "reused"} and item["reviewed_at"]))
     ]
 
 

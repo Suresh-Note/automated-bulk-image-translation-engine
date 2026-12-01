@@ -130,6 +130,25 @@ test("submits the selected language, polls progress, and shows the image and dow
   expect(screen.getByRole("link", { name: "CSV report" }).getAttribute("href")).toBe(`${api}/${batch.id}/report`);
 });
 
+test.each(["approve", "reject"])("reviews a completed image while its batch is still running: %s", async (decision) => {
+  const running = { ...batch, poll: true, status: "running", total: 2, counts: { ...batch.counts, running: 1 } };
+  const fetch = backend((url, init) => {
+    if (url === api + "/latest") return response({ batch: { ...running, images: [], counts: { ...running.counts, needs_review: 0 } } });
+    if (url.endsWith("/progress") || url === api + "/" + batch.id) return response(running);
+    if (url.endsWith("/review/1") && init?.method === "POST") {
+      return response({ ...running, images: [{ ...batch.images[0], status: decision === "approve" ? "succeeded" : "failed",
+        output_path: decision === "approve" ? "available" : null, error: "Rejected during review" }] });
+    }
+  });
+  render(<ImageTranslator />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Review ad.png" }, { timeout: 5000 }));
+  await user.click(screen.getByRole("button", { name: decision === "approve" ? "Approve" : "Reject" }));
+  expect(fetch.mock.calls.some(([url, init]) => url.endsWith("/review/1") && init?.body === JSON.stringify({ decision }))).toBe(true);
+  expect(await screen.findByText(decision === "approve" ? "0 ready for review · 1 approved" : "Rejected during review")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Download all PNGs" })).toBeNull();
+});
+
 test("stops polling and allows another upload if the active batch disappears", async () => {
   backend((url, init) => {
     if (url === api && init?.method === "POST") {
@@ -177,4 +196,49 @@ test("opens private history and toggles light and dark mode", async () => {
   await user.click(screen.getByRole("button", { name: "Translation history" }));
   const dialog = await screen.findByRole("dialog", { name: "Translation history" });
   expect(await within(dialog).findByText(/appear here after you submit/)).toBeDefined();
+});
+
+test("opens a past result while polling and returns to the same live batch", async () => {
+  const active = { ...batch, status: "queued", poll: true, images: [], queue: { state: "waiting", position: 3 },
+    counts: { ...batch.counts, pending: 1, needs_review: 0 } };
+  const old = { ...batch, id: "b".repeat(32) };
+  backend((url) => {
+    if (url === api + "/latest") return response({ batch: active });
+    if (url.endsWith("/progress")) return response({ ...active, status: "running", queue: { state: "processing", position: null } });
+    if (url === api + "/history") return response({ batches: [{ ...old, first_filename: "previous.png", created_at: 1 }], next: null });
+    if (url.endsWith(old.id)) return response(old);
+  });
+  const user = userEvent.setup();
+  render(<ImageTranslator />);
+  expect(await screen.findByRole("button", { name: "Queued · position 3" })).toBeDefined();
+  await user.click(screen.getByRole("button", { name: "Translation history" }));
+  await user.click(await screen.findByRole("button", { name: /previous.png/ }));
+  expect(await screen.findByRole("button", { name: "Download ad.png as PNG" })).toBeDefined();
+  expect(await screen.findByRole("button", { name: "Processing image" }, { timeout: 4000 })).toBeDefined();
+  await user.click(screen.getByRole("button", { name: "Back to active batch" }));
+  expect(screen.queryByRole("button", { name: "Download ad.png as PNG" })).toBeNull();
+  expect(sessionStorage.getItem("image-translate.batch")).toBe(active.id);
+});
+
+test("shows a member's allowance and updates the excess when a file is removed", async () => {
+  backend(url => url === api ? response({ maxFiles: 100, remainingImages: 1 }) : undefined);
+  const user = await openWorkspace();
+  await user.upload(screen.getByLabelText("Image files"), [file("one.png"), file("two.png")]);
+  expect(await screen.findByText("Remove 1 image to fit your remaining allowance.")).toBeDefined();
+  const submit = screen.getByRole<HTMLButtonElement>("button", { name: "Translate Images" });
+  expect(submit.disabled).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Remove two.png" }));
+  expect(submit.disabled).toBe(false);
+});
+
+test("reconnects and restores the saved batch after the service returns", async () => {
+  let online = false;
+  sessionStorage.setItem("image-translate.batch", batch.id);
+  backend(url => !online ? response({}, 503) : url.endsWith(batch.id) ? response(batch) : undefined);
+  render(<ImageTranslator />);
+  const reconnect = await screen.findByRole("button", { name: "Reconnect" });
+  online = true;
+  await userEvent.click(reconnect);
+  expect(await screen.findByRole("button", { name: "Review ad.png" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
 });

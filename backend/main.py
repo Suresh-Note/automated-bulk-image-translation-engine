@@ -682,7 +682,7 @@ class BatchService:
                             rmtree(directory)
                     reports = self.folder("reports", owner)
                     if reports.resolve() == reports:
-                        for kind in ("json", "csv", "zip", "png.zip"):
+                        for kind in ("json", "csv", "zip", "png.zip", "approved.png.zip"):
                             (reports / f"{batch_id}.{kind}").unlink(missing_ok=True)
                     self.db.mark_cleaned(batch_id)
                 except OSError:
@@ -756,10 +756,10 @@ class BatchService:
                                 name = f"{image.stem}_{counter}{image.suffix}"
                             used_names.add(name.casefold())
                             archive.write(image, arcname=name)
-                elif kind == "png.zip":
+                elif kind in {"png.zip", "approved.png.zip"}:
                     used_names = set()
                     with ZipFile(staged, mode="w") as archive:
-                        for item in available_translations(batch["images"]):
+                        for item in available_translations(batch["images"], approved_only=kind == "approved.png.zip"):
                             image = (self.root / item["output_path"]).resolve()
                             if not (image.is_relative_to(self.state / "review") or image.is_relative_to(self.root / "output")):
                                 raise ValueError(f"Unexpected results path for {item['filename']}.")
@@ -989,6 +989,11 @@ def create_app(settings: Settings = SETTINGS, translation_session=browser_sessio
         result = {"files": batches().inputs(owner), "max_batch_size": settings.max_batch_size}
         if owner:
             result["owner_id"] = owner
+            if owner != settings.admin_user_id:
+                try:
+                    result["remaining_images"] = batches().db.remaining_images(owner)
+                except MemberLimitError as error:
+                    raise HTTPException(403, str(error)) from error
         return result
 
     @private.post("/batches", status_code=status.HTTP_202_ACCEPTED)
@@ -1090,7 +1095,7 @@ def create_app(settings: Settings = SETTINGS, translation_session=browser_sessio
             folders = [service.folder(kind, owner) / batch_id / f"{position:03d}" for kind in ("review", "output")]
             if path.parent not in folders:
                 raise HTTPException(409, "The stored result path is invalid.")
-            for suffix in ("png.zip", "zip", "json", "csv"):
+            for suffix in ("png.zip", "approved.png.zip", "zip", "json", "csv"):
                 (service.folder("reports", owner) / f"{batch_id}.{suffix}").unlink(missing_ok=True)
             path.unlink(missing_ok=True)
             service.db.review_job(batch_id, position, expected=item["status"], outcome="removed",
@@ -1108,6 +1113,17 @@ def create_app(settings: Settings = SETTINGS, translation_session=browser_sessio
         service = batches()
         item = service.review_image(batch_id, position)
         return FileResponse(service.candidate_for_review(item))
+
+    @private.get("/batches/{batch_id}/images/{position}/result")
+    def get_result(batch_id: str, position: int, owner: Owner) -> FileResponse:
+        service = batches()
+        item = service.review_image(batch_id, position)
+        if item["status"] not in {"succeeded", "reused"} or not item["output_path"]:
+            raise HTTPException(404, "Image result unavailable.")
+        path = (service.root / item["output_path"]).resolve()
+        if not path.is_relative_to(service.folder("output", owner) / batch_id) or not path.is_file():
+            raise HTTPException(404, "Image result unavailable.")
+        return FileResponse(path, headers={"Cache-Control": "private, no-store"})
 
     @private.post("/batches/{batch_id}/images/{position}/review")
     def review_image(batch_id: str, position: int, review: ImageReview, owner: Owner) -> dict:
@@ -1143,7 +1159,7 @@ def create_app(settings: Settings = SETTINGS, translation_session=browser_sessio
         return FileResponse(path, media_type="application/zip", filename=path.name)
 
     @private.get("/batches/{batch_id}/png-zip", response_model=None)
-    def download_translated_pngs(batch_id: str, prepare: bool = False) -> Response:
+    def download_translated_pngs(batch_id: str, prepare: bool = False, approved_only: bool = False) -> Response:
         service = batches()
         if not service.png_export_slot.acquire(blocking=False):
             raise HTTPException(429, "A PNG archive is being prepared. Try again shortly.", {"Retry-After": "5"})
@@ -1154,10 +1170,12 @@ def create_app(settings: Settings = SETTINGS, translation_session=browser_sessio
                     raise HTTPException(410, "The saved images for this batch have expired.")
                 if batch["poll"] or batch["counts"]["running"]:
                     raise HTTPException(409, "Wait for the current translation to finish before downloading.")
-                if not available_translations(batch["images"]):
+                if not available_translations(batch["images"], approved_only=approved_only):
+                    if approved_only:
+                        raise HTTPException(409, "This batch has no approved images to download.")
                     raise HTTPException(409, "This batch has no translated images to download.")
                 try:
-                    path = service.completed_file(batch, "png.zip")
+                    path = service.completed_file(batch, "approved.png.zip" if approved_only else "png.zip")
                 except OSError as error:
                     raise HTTPException(409, "A translated image is unavailable or the archive could not be written.") from error
                 except ValueError as error:
@@ -1166,7 +1184,8 @@ def create_app(settings: Settings = SETTINGS, translation_session=browser_sessio
             service.png_export_slot.release()
         if prepare:
             return Response(status_code=status.HTTP_204_NO_CONTENT)
-        return FileResponse(path, media_type="application/zip", filename=f"translated-{batch_id}.zip")
+        prefix = "approved" if approved_only else "translated"
+        return FileResponse(path, media_type="application/zip", filename=f"{prefix}-{batch_id}.zip")
 
     application.include_router(private)
     application.include_router(member_router(settings, lambda: batches().db, require_admin))

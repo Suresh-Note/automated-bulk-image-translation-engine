@@ -56,6 +56,8 @@ export function ImageTranslator({ account }: { account?: Account }) {
   const [target, setTarget] = useState("en");
   const [files, setFiles] = useState<UploadImage[]>([]);
   const [maxFiles, setMaxFiles] = useState(100);
+  const [quotaRemaining, setQuotaRemaining] = useState<number | null>(null);
+  const [settingsVersion, setSettingsVersion] = useState(0);
   const [connection, setConnection] = useState<"checking" | "online" | "offline">("checking");
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [disconnectedBatch, setDisconnectedBatch] = useState<string | null>(null);
@@ -63,7 +65,9 @@ export function ImageTranslator({ account }: { account?: Account }) {
   const [reading, setReading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [batch, setBatch] = useState<Batch | null>(null);
+  const [historyBatch, setHistoryBatch] = useState<Batch | null>(null);
   const [restoring, setRestoring] = useState(true);
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const [message, setMessage] = useState("");
   const [jobUpdate, setJobUpdate] = useState(false);
   const [uploadNotice, setUploadNotice] = useState("");
@@ -74,8 +78,10 @@ export function ImageTranslator({ account }: { account?: Account }) {
   const userStarted = useRef(false);
   const busy = submitting || Boolean(batch?.poll);
   const uploadDisabled = busy || reading || restoring;
+  const excess = quotaRemaining === null ? 0 : Math.max(0, files.length - quotaRemaining);
 
   useEffect(() => {
+    if (userStarted.current) return;
     let id: string | null = null;
     try {
       id = sessionStorage.getItem(batchStorageKey);
@@ -87,7 +93,8 @@ export function ImageTranslator({ account }: { account?: Account }) {
     async function loadBatch() {
       const saved = id && /^[a-f0-9]{32}$/.test(id)
         ? await getJson<Batch>(translationApi + "/" + id, options).catch((error: unknown) => {
-          if (!controller.signal.aborted && isBatchUnavailable(error)) {
+          if (!isBatchUnavailable(error)) throw error;
+          if (!controller.signal.aborted) {
             rememberBatch();
             setMessage(batchUnavailableMessage);
           }
@@ -99,29 +106,45 @@ export function ImageTranslator({ account }: { account?: Account }) {
       return latest.batch;
     }
     void loadBatch().then((saved) => {
+      if (!controller.signal.aborted) setRestoreFailed(false);
       if (saved && !controller.signal.aborted && !userStarted.current) {
         setBatch(saved);
         setSource(saved.source_language);
         setTarget(saved.target_language);
         rememberBatch(saved.id);
       }
-    }, () => {}).finally(() => {
+    }, () => { if (!controller.signal.aborted) setRestoreFailed(true); }).finally(() => {
       if (!controller.signal.aborted) setRestoring(false);
     });
     return () => controller.abort();
-  }, []);
+  }, [connectionAttempt]);
 
   useEffect(() => {
     const controller = new AbortController();
-    void getJson<{ maxFiles: number }>(translationApi, { signal: controller.signal }).then(
-      (settings) => { setMaxFiles(settings.maxFiles); setConnection("online"); },
+    void getJson<{ maxFiles: number; remainingImages?: number | null }>(translationApi, { signal: controller.signal }).then(
+      (settings) => { if (!controller.signal.aborted) {
+        setMaxFiles(settings.maxFiles); setQuotaRemaining(settings.remainingImages ?? null); setConnection("online");
+      } },
       () => { if (!controller.signal.aborted) setConnection("offline"); },
     );
     return () => controller.abort();
-  }, [connectionAttempt]);
+  }, [connectionAttempt, settingsVersion]);
+
+  useEffect(() => {
+    const refresh = () => setSettingsVersion(value => value + 1);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, []);
+
+  function reconnect() {
+    setConnection("checking");
+    setConnectionAttempt(value => value + 1);
+  }
 
   const batchId = batch?.id;
   const wasPolling = Boolean(batch?.poll);
+  const reviewedCounts = batch?.images ? ["needs_review", "succeeded", "reused", "failed", "already_target", "cancelled", "removed"]
+    .map(status => batch.images.filter(image => image.status === status).length).join(",") : "";
   const shouldPoll = !jobUpdate && Boolean(batch?.poll || batch?.queue);
   const reconnecting = Boolean(batchId && shouldPoll && disconnectedBatch === batchId);
   useEffect(() => {
@@ -134,7 +157,11 @@ export function ImageTranslator({ account }: { account?: Account }) {
         const options = { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) };
         const progress = await getJson<BatchProgress>(url + "/progress", options);
         if (controller.signal.aborted) return;
-        const details = !progress.poll && (wasPolling || !progress.queue) ? await getJson<Batch>(url, options) : null;
+        const counts = progress.counts;
+        const progressCounts = [counts.needs_review, counts.succeeded, counts.reused, counts.failed, counts.already_target,
+          counts.cancelled ?? 0, counts.removed ?? 0].join(",");
+        const refreshImages = progressCounts !== reviewedCounts || (!progress.poll && (wasPolling || !progress.queue));
+        const details = refreshImages ? await getJson<Batch>(url, options) : null;
         if (controller.signal.aborted) return;
         setBatch((current) => current && current.id === batchId ? details ?? { ...current, ...progress } : current);
         setDisconnectedBatch(null);
@@ -154,10 +181,15 @@ export function ImageTranslator({ account }: { account?: Account }) {
     }
     timer = setTimeout(refresh, 1200);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [batchId, shouldPoll, wasPolling]);
+  }, [batchId, shouldPoll, wasPolling, reviewedCounts, connectionAttempt]);
 
   function openSavedBatch(saved: Batch) {
     userStarted.current = true;
+    if (batch && (batch.poll || batch.queue || historyBatch)) {
+      setHistoryBatch(saved.id === batch.id ? null : saved);
+      return;
+    }
+    setHistoryBatch(null);
     setBatch(saved);
     setSource(saved.source_language);
     setTarget(saved.target_language);
@@ -197,8 +229,10 @@ export function ImageTranslator({ account }: { account?: Account }) {
 
       if (next.size > files.length) {
         userStarted.current = true;
+        setRestoreFailed(false);
         rememberBatch();
         setBatch(null);
+        setHistoryBatch(null);
         setFiles([...next.values()]);
       } else if (!duplicates) {
         setMessage(emptyMessage);
@@ -232,7 +266,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
   }, [addImages, uploadDisabled]);
 
   async function translate() {
-    if (uploadDisabled || readingRef.current) return;
+    if (uploadDisabled || readingRef.current || excess > 0) return;
     if (!files.length) {
       input.current?.click();
       return;
@@ -257,6 +291,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
       setMessage(error instanceof Error ? error.message : "The batch could not be started.");
     } finally {
       setSubmitting(false);
+      setSettingsVersion(value => value + 1);
     }
   }
 
@@ -278,6 +313,10 @@ export function ImageTranslator({ account }: { account?: Account }) {
   const processed = total - remaining;
   const failed = batch?.counts.failed ?? 0;
   const paused = batch?.pause_reason ?? (remaining ? batch?.provider_pause?.pause_reason : null);
+  const batchLabel = batch?.cancel_requested && batch.poll ? "Cancelling after current image"
+    : batch?.queue ? queueLabel(batch.queue) : batch?.status === "running" ? "Processing image"
+    : batch?.status === "queued" ? "Queued" : batch?.status.replaceAll("_", " ");
+  const viewedBatch = historyBatch ?? batch;
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-[796px] items-start px-3 py-5 sm:px-6 sm:py-12">
@@ -288,11 +327,11 @@ export function ImageTranslator({ account }: { account?: Account }) {
             <h1 className="text-[17px] font-semibold tracking-tight">Image Translate</h1>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <BatchHistory selectedId={batchId} onSelect={openSavedBatch} onShowResults={() => resultsHeading.current?.focus()}
-              blocked={busy ? "You can open another batch after the current translation finishes."
+            <BatchHistory selectedId={viewedBatch?.id} onSelect={openSavedBatch} onShowResults={() => resultsHeading.current?.focus()}
+              blocked={submitting ? "Wait for the upload to finish."
                 : reading ? "Wait for the images to finish loading."
                   : files.length ? "Translate or clear your selected images before opening a saved batch." : null} />
-            <button type="button" onClick={() => { setConnection("checking"); setConnectionAttempt((attempt) => attempt + 1); }}
+            <button type="button" onClick={reconnect}
               className="connection flex min-h-7 items-center gap-1.5 rounded-md px-2 text-xs"
               title="Check the translation backend">
               <span className={"connection-dot " + (reconnecting ? "offline" : connection)} aria-hidden="true" />
@@ -359,6 +398,12 @@ export function ImageTranslator({ account }: { account?: Account }) {
           </div>
 
           {uploadNotice && <p role="status" className="text-sm text-muted-foreground">{uploadNotice}</p>}
+          {quotaRemaining !== null && <p className="text-sm text-muted-foreground">
+            {quotaRemaining} {quotaRemaining === 1 ? "image" : "images"} remaining this month.
+          </p>}
+          {excess > 0 && <p role="alert" className="text-sm text-destructive">
+            Remove {excess} {excess === 1 ? "image" : "images"} to fit your remaining allowance.
+          </p>}
 
           {files.length > 0 && (
             <div className="overflow-hidden rounded-lg border">
@@ -388,13 +433,16 @@ export function ImageTranslator({ account }: { account?: Account }) {
             </div>
           )}
 
-          <Button className="translate-button h-12 w-full rounded-lg font-semibold" type="button" disabled={uploadDisabled}
+          <Button className="translate-button h-12 w-full rounded-lg font-semibold" type="button" disabled={uploadDisabled || excess > 0}
             onClick={() => void translate()}>
             {(busy || reading) && <LoaderCircle className="animate-spin" aria-hidden="true" />}
-              {submitting ? "Submitting images…" : reconnecting ? "Reconnecting…" : busy ? "Translating images…" : reading ? "Reading images…" : "Translate Images"}
+              {submitting ? "Submitting images…" : reconnecting ? "Reconnecting…" : busy ? batchLabel : reading ? "Reading images…" : "Translate Images"}
           </Button>
-          {connection === "offline" && (
-            <p className="text-sm text-muted-foreground">Start the backend with <code>translate_images.cmd backend</code>, then check the connection above.</p>
+          {(connection === "offline" || reconnecting || restoreFailed) && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>Connection unavailable. Reconnect to check your batch, or reopen it from History later.</span>
+              <Button variant="outline" size="sm" onClick={reconnect}>Reconnect</Button>
+            </div>
           )}
           {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
         </div>
@@ -414,8 +462,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
           {paused && <p role="status" className="mt-3 text-sm text-amber-800 dark:text-amber-300">{paused}</p>}
           {batch && <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-muted-foreground capitalize">
-              {batch.cancel_requested && batch.poll ? "Cancelling after current image"
-                : batch.queue ? queueLabel(batch.queue) : batch.status.replaceAll("_", " ")}
+              {batchLabel}
             </span>
             {Boolean(batch.counts.cancelled) && <span className="text-xs text-muted-foreground">{batch.counts.cancelled} cancelled</span>}
             {!batch.cancel_requested && !(batch.status === "paused" && batch.provider_pause) && ["queued", "running", "paused"].includes(batch.status) &&
@@ -428,8 +475,16 @@ export function ImageTranslator({ account }: { account?: Account }) {
           {batch?.artifacts_expired_at && <p className="mt-2 text-sm text-muted-foreground">Saved images expired. Batch history and the CSV report are still available.</p>}
         </section>
 
-        {batch && !batch.poll && <BatchResults key={batch.id} batch={batch}
-          onUpdate={(updated) => setBatch((current) => current?.id === updated.id ? updated : current)} />}
+        {historyBatch && <div className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3">
+          <span>Saved batch · {historyBatch.images[0]?.filename ?? historyBatch.id.slice(0, 8)}</span>
+          <Button variant="outline" size="sm" onClick={() => setHistoryBatch(null)}>Back to active batch</Button>
+        </div>}
+        {viewedBatch && (!viewedBatch.poll || viewedBatch.images.some(image => image.output_path || image.status === "failed")) &&
+          <BatchResults key={viewedBatch.id} batch={viewedBatch} onUpdate={(updated) => {
+            const update = (current: Batch | null) => current?.id === updated.id ? updated : current;
+            setHistoryBatch(update);
+            setBatch(update);
+          }} />}
       </Card>
     </main>
   );

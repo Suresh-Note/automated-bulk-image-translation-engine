@@ -16,7 +16,7 @@ from backend.config import Settings
 from backend.database import Database
 from backend.export_png import export_batch
 from backend.main import BatchRequest, BatchService, create_app
-from backend.translator import TranslationAccessError, TranslationRetryableError
+from backend.translator import TranslationAccessError, TranslationError, TranslationRetryableError
 from backend.utils import output_image_name, sha256_file
 
 
@@ -158,7 +158,16 @@ def test_batch_preserves_outputs_retries_and_reuses_duplicates(tmp_path):
             assert png_zip.status_code == 200
             with ZipFile(BytesIO(png_zip.content)) as archive:
                 assert archive.namelist() == ["a.png", "b.png", "retry.png"]
+            approved_url = f"/batches/{batch_id}/png-zip?approved_only=true"
+            assert (await client.get(approved_url)).status_code == 409
+            decision = await client.post(image["review"]["submit"], json={"decision": "approve"})
+            assert decision.status_code == 200
+            with ZipFile(BytesIO((await client.get(approved_url)).content)) as archive:
+                assert archive.namelist() == ["a.png"]
+                assert archive.read("a.png").startswith(b"\x89PNG")
             batch = await approve_pending(client, batch_id)
+            with ZipFile(BytesIO((await client.get(approved_url)).content)) as archive:
+                assert archive.namelist() == ["a.png", "b.png", "retry.png"]
             assert batch["status"] == "completed_with_errors"
             assert batch["counts"] == {
                 "pending": 0, "running": 0, "needs_review": 0,
@@ -181,6 +190,52 @@ def test_batch_preserves_outputs_retries_and_reuses_duplicates(tmp_path):
             assert json_report.json()["counts"] == batch["counts"]
             assert (await client.get("/batches")).json()[0]["id"] == batch_id
             assert not (settings.state_dir / ".staging" / batch_id).exists()
+
+    asyncio.run(run())
+
+
+def test_mixed_batch_keeps_unchanged_no_text_and_rejected_images_out_of_downloads(tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    for name, color in (("unchanged", "blue"), ("no-text", "white"), ("partial", "yellow"), ("good", "red")):
+        write_image(tmp_path / "input" / f"{name}.png", color)
+
+    async def translate(source, destination, _target):
+        if source.stem == "no-text":
+            raise TranslationError("Could not detect text.", code="NO_TEXT_DETECTED")
+        if source.stem == "unchanged":
+            return write_image(destination / source.name, "blue")
+        return write_image(destination / source.name, "green")
+
+    async def run():
+        async with client_for(settings, translate) as client:
+            response = await client.post("/batches", json={
+                "files": ["unchanged.png", "no-text.png", "partial.png", "good.png"],
+            })
+            assert response.status_code == 202
+            batch_id = response.json()["id"]
+            url = f"/batches/{batch_id}"
+            batch = await wait_for_status(client, batch_id, "needs_review")
+            images = {item["filename"]: item for item in batch["images"]}
+            assert images["unchanged.png"]["error_code"] == "UNCHANGED_OUTPUT"
+            assert images["no-text.png"]["error_code"] == "NO_TEXT_DETECTED"
+            assert batch["counts"]["needs_review"] == 2
+            assert (await client.get(url + "/png-zip?approved_only=true")).status_code == 409
+
+            async def png_names(approved_only=False):
+                response = await client.get(url + "/png-zip", params={"approved_only": approved_only})
+                assert response.status_code == 200
+                with ZipFile(BytesIO(response.content)) as archive:
+                    return sorted(archive.namelist())
+
+            assert await png_names() == ["good.png", "partial.png"]
+            for name, decision in (("good.png", "approve"), ("partial.png", "reject")):
+                reviewed = await client.post(images[name]["review"]["submit"], json={"decision": decision})
+                assert reviewed.status_code == 200
+                assert await png_names(approved_only=True) == ["good.png"]
+            saved = (await client.get(url)).json()
+            assert saved["status"] == "completed_with_errors"
+            assert saved["counts"]["failed"] == 3 and saved["counts"]["succeeded"] == 1
+            assert await png_names() == ["good.png"]
 
     asyncio.run(run())
 

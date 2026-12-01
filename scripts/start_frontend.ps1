@@ -1,4 +1,3 @@
-param([switch]$Docker)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -107,17 +106,7 @@ try {
     }
     if (-not $ownsStartup) { throw 'Another Image Translate launcher is still starting. See its window for progress.' }
 
-    if ($Docker) {
-        & (Join-Path $PSScriptRoot 'start_docker.ps1') -ReuseImages
-        $binding = docker compose -f (Join-Path $projectRoot 'compose.yaml') port frontend 3000
-        if ($LASTEXITCODE -ne 0 -or $binding -notmatch '^127\.0\.0\.1:(\d+)$') {
-            throw 'Could not determine the local Docker frontend port.'
-        }
-        $url = "http://127.0.0.1:$($Matches[1])"
-        if (-not (Test-TranslationFrontend)) { throw "Image Translate did not respond at $url." }
-    } else {
-        Start-NativeFrontend
-    }
+    Start-NativeFrontend
 } finally {
     if ($ownsStartup) { $startup.ReleaseMutex() }
     $startup.Dispose()

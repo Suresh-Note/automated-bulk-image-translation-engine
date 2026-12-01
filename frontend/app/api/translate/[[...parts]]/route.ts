@@ -1,5 +1,5 @@
 import { authSettings, authorizedBackend, privateHeaders, requireSameOrigin } from "@/lib/auth-server";
-import { ApiError, approvedImage, projectSettings, publicBatch, publicProgress } from "@/lib/translation-server";
+import { ApiError, projectSettings, publicBatch, publicProgress } from "@/lib/translation-server";
 import { maxUploadBytes } from "@/lib/translation";
 import type { Batch, BatchSummary, HistoryPage } from "@/lib/translation";
 
@@ -21,12 +21,12 @@ export async function GET(request: Request, { params }: Context) {
 async function readTranslation(request: Request, { params }: Context) {
   try {
     const { parts = [] } = await params;
-    const { backend, data } = await projectSettings();
-    const { owner, request: api } = await authorizedBackend(backend, await authSettings());
+    const { backend } = await projectSettings();
+    const { request: api } = await authorizedBackend(backend, await authSettings());
     if (parts.length === 0) {
       const response = await api("/inputs");
       const settings = await response.json();
-      return Response.json({ maxFiles: settings.max_batch_size });
+      return Response.json({ maxFiles: settings.max_batch_size, remainingImages: settings.remaining_images ?? null });
     }
     if (parts.length === 1 && parts[0] === "latest") {
       const recent: { id: string }[] = await (await api("/batches?limit=1")).json();
@@ -57,14 +57,17 @@ async function readTranslation(request: Request, { params }: Context) {
       return Response.json(publicProgress(await response.json()), { headers: privateHeaders });
     }
     if (parts.length === 2 && action === "archive") {
-      const prepare = new URL(request.url).searchParams.get("prepare") === "1";
-      const archive = await api(url + "/png-zip" + (prepare ? "?prepare=true" : ""), {
+      const params = new URL(request.url).searchParams;
+      const prepare = params.get("prepare") === "1";
+      const approved = params.get("approved") === "1";
+      const query = new URLSearchParams({ prepare: String(prepare), approved_only: String(approved) });
+      const archive = await api(url + "/png-zip?" + query, {
         signal: AbortSignal.timeout(300000),
       });
       if (prepare) return new Response(null, { status: 204 });
       const headers = new Headers({
         "Content-Type": "application/zip",
-        "Content-Disposition": 'attachment; filename="translated-' + id + '.zip"',
+        "Content-Disposition": 'attachment; filename="' + (approved ? "approved-" : "translated-") + id + '.zip"',
         "Cache-Control": "no-store",
       });
       const size = archive.headers.get("Content-Length");
@@ -99,7 +102,10 @@ async function readTranslation(request: Request, { params }: Context) {
       });
     }
     if (image.status === "succeeded" || image.status === "reused") {
-      return await approvedImage(data, owner, id, image.output_path);
+      const result = await api(url + "/images/" + position + "/result");
+      return new Response(result.body, { headers: {
+        "Content-Type": result.headers.get("Content-Type") ?? "application/octet-stream",
+      } });
     }
     throw new ApiError("Image not found.", 404);
   } catch (error) {
@@ -137,6 +143,14 @@ export async function POST(request: Request, { params }: Context) {
     const { request: api } = await authorizedBackend(backend, auth);
     if (parts.length) {
       const [id, action] = parts;
+      if (parts.length === 3 && action === "review" && /^[a-f0-9]{32}$/.test(id) && /^\d+$/.test(parts[2])) {
+        const body = await request.json().catch(() => null);
+        if (!["approve", "reject"].includes(body?.decision)) throw new ApiError("Invalid review decision.", 400);
+        const response = await api(`/batches/${id}/images/${parts[2]}/review`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision: body.decision }),
+        });
+        return Response.json(publicBatch(await response.json()), { headers: privateHeaders });
+      }
       if (parts.length !== 2 || !/^[a-f0-9]{32}$/.test(id) || !["cancel", "retry", "resume"].includes(action)) {
         throw new ApiError("Route not found.", 404);
       }

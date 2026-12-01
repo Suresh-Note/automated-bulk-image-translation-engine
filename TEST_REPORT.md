@@ -46,6 +46,17 @@ The staging backend reached 97.0 MiB sampled RSS and ended at 93.7 MiB. Peak sam
 
 The n8n regression checks the exported workflow graph. Its HTTP nodes target local mode. Execution against a Supabase workspace requires an authenticated workflow.
 
+## Live Linux worker release check
+
+On December 1, 2026, the local Linux backend ran headless Firefox against Google Translate using the current translator code. The test used explicit source languages and an empty output directory.
+
+| Input | Languages | Observed result |
+|---|---|---|
+| `ad_10.jpg` | Spanish → English | The download had the same pixels as the original. Validation rejected it. |
+| `germentext.jpeg` | German → English | Google reported that it could not detect text. The worker recorded a translation error. |
+
+Neither command published an output image. These results exercise failure handling. A successful live Linux translation and a signed-in test on the deployment host remain pending. Repeat with the same inputs on that host, inspect the translated text against the manual reference, and reopen the approved download from History after a restart before opening the pilot.
+
 ## Reproduce the checks
 
 From the project root in PowerShell.

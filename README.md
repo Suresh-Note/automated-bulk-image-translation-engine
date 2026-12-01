@@ -2,25 +2,6 @@
 
 Local Windows batch translation with n8n, FastAPI, Playwright, Firefox, and SQLite. Add JPG, JPEG, PNG, or WebP images to the input folder. The API supports automatic detection or an explicit source language. The default target is English.
 
-## Run with Docker Desktop
-
-Start Docker Desktop with the WSL 2 engine. From the project root, run these PowerShell commands.
-
-```powershell
-.\scripts\start_docker.ps1
-docker compose ps
-```
-
-Open [Image Translate](http://127.0.0.1:3100) or the [n8n editor](http://localhost:5680). The stack reads the project's `.env` for Supabase and application settings. Add `http://127.0.0.1:3100/api/auth/callback` to Supabase's redirect URLs for account confirmation, recovery, and OAuth. Use `DOCKER_APP_PORT` or `DOCKER_N8N_PORT` in `.env` when a host port is in use.
-
-The Windows launcher uses installed Google Chrome with a dedicated profile and a loopback debugger. Keep Chrome running while jobs are active. Each download uses a temporary directory under `.local/chrome-downloads` shared with the backend. The base Compose file alone uses container Firefox.
-
-Docker stores the application database, images, and reports in the `translation-data` volume. The `workflow-data` volume stores n8n's workflows and credentials. Use `docker compose stop` to stop and `.\scripts\start_docker.ps1` to resume with the same data and browser configuration.
-
-The first visit to n8n asks you to set up an owner. To use the exported workflow, import `workflows/image_translation.json`. Change the three fixed URLs to `http://backend:8000/health`, `http://backend:8000/inputs`, and `http://backend:8000/batches`. Set the polling node URL to `={{ 'http://backend:8000/batches/' + $('HTTP Request2').first().json.id }}`. Attach an n8n Header Auth credential with a current Supabase bearer token to the input, submit, and polling requests. A workflow can upload its input image through the authenticated backend upload API or use an image already uploaded by the same workspace member. Review and download results through Image Translate.
-
-For a cloud deployment, publish the frontend through a trusted HTTPS proxy, set `DOCKER_APP_ORIGIN` to the public origin, and allowlist that origin's `/api/auth/callback` in Supabase. Keep the backend and n8n private, provision persistent volumes and backups, and run the permitted translation pilot on the deployment host.
-
 ## Install and start
 
 Use PowerShell from this project folder. Install the Python dependencies and the Firefox build managed by Playwright.
@@ -48,7 +29,7 @@ The backend status is available at [127.0.0.1:8000/health](http://127.0.0.1:8000
 
 ### Run in the browser
 
-Double-click `translate_images.cmd` in File Explorer or run it from PowerShell. It starts Docker Desktop, dedicated Chrome and the Compose services, waits for the app to respond, and opens the Docker frontend in a maximized browser window. It reuses existing images. After changing application code, run `.\scripts\start_docker.ps1` to rebuild.
+Double-click `translate_images.cmd` to start the native backend and frontend and open http://127.0.0.1:3000. Allow this origin and its /api/auth/callback URL in Supabase.
 
 ```powershell
 .\translate_images.cmd

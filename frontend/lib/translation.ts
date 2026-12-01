@@ -42,7 +42,7 @@ export type QueueStatus = {
 export function queueLabel(queue: QueueStatus) {
   switch (queue.state) {
     case "processing": return "Processing image";
-    case "waiting": return `Queue position ${queue.position}`;
+    case "waiting": return queue.position === null ? "Queued" : `Queued · position ${queue.position}`;
     case "retry_wait": return "Waiting for retry";
     case "paused": return "Paused";
     case "provider_paused": return "Waiting for provider pause to clear";
@@ -66,6 +66,7 @@ export type BatchProgress = {
     failed: number;
     already_target: number;
     cancelled?: number;
+    removed?: number;
   };
   pause_reason?: string | null;
   provider_pause?: { pause_reason: string } | null;

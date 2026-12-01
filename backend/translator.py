@@ -2,15 +2,7 @@
 
 import argparse
 import asyncio
-from contextlib import asynccontextmanager
-from http.client import HTTPConnection
-import json
-import mimetypes
 import os
-from shutil import copyfile
-from socket import gethostbyname
-from tempfile import TemporaryDirectory
-from urllib.parse import urlunsplit
 from base64 import b64decode
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -294,7 +286,7 @@ async def _download_translation(
     if os.getenv("TRANSLATION_NETWORK_DEBUG", "").lower() == "true":
         page.on(
             "response",
-            lambda response: print("NET", response.status, response.request.resource_type, urlsplit(response.url).hostname)
+            lambda response: print("NET", response.status, response.request.method, urlsplit(response.url).hostname, urlsplit(response.url).path[:150])
             if response.request.resource_type in ("fetch", "xhr") else None,
         )
         page.on("requestfailed", lambda request: print("REQFAIL", request.resource_type, urlsplit(request.url).hostname))
@@ -353,14 +345,7 @@ async def _download_translation(
             }""")
             upload_started = True
             translation_start = perf_counter()
-            if os.getenv("DOCKER_WINDOWS_CHROME_DIR"):
-                await file_input.set_input_files({
-                    "name": source.name,
-                    "mimeType": mimetypes.guess_type(source.name)[0] or "application/octet-stream",
-                    "buffer": await asyncio.to_thread(source.read_bytes),
-                })
-            else:
-                await file_input.set_input_files(source)
+            await file_input.set_input_files(source)
             evidence["processing_indicator_seen"] = await processing.is_visible()
             uploaded = await file_input.evaluate("""async node => {
                 const file = node.__imageTranslateSelectedFile;
@@ -436,20 +421,11 @@ async def _download_translation(
             if await download.count() != 1:
                 raise TranslationInterfaceError("Could not isolate the translated image download control.")
             download_start = perf_counter()
-            async with _download_folder(page) as shared:
-                async with page.expect_download() as pending_download:
-                    await download.click()
-                downloaded = await pending_download.value
-                evidence["suggested_filename"] = downloaded.suggested_filename
-                if shared is None:
-                    await downloaded.save_as(staged)
-                else:
-                    if await downloaded.failure():
-                        raise TranslationRetryableError("Chrome did not finish downloading the image.")
-                    files = list(shared.iterdir())
-                    if len(files) != 1 or not files[0].is_file() or files[0].suffix == ".crdownload":
-                        raise TranslationRetryableError("The Chrome download could not be located.")
-                    await asyncio.to_thread(copyfile, files[0], staged)
+            async with page.expect_download() as pending_download:
+                await download.click()
+            downloaded = await pending_download.value
+            evidence["suggested_filename"] = downloaded.suggested_filename
+            await downloaded.save_as(staged)
             await check_access()
             if await translation_state() in {"processing", "no_text", "failed"}:
                 raise TranslationRetryableError(
@@ -475,46 +451,9 @@ async def _download_translation(
             evidence["download_seconds"] = round(perf_counter() - download_start, 3)
 
 
-@asynccontextmanager
-async def _download_folder(page: Page):
-    windows_root = os.getenv("DOCKER_WINDOWS_CHROME_DIR")
-    if not windows_root:
-        yield None
-        return
-    # Chrome writes on Windows. Give this browser context its own shared folder.
-    with TemporaryDirectory(dir="/chrome-downloads") as directory:
-        folder = Path(directory)
-        session = await page.context.new_cdp_session(page)
-        try:
-            info = await session.send("Target.getTargetInfo")
-            await session.send("Browser.setDownloadBehavior", {
-                "behavior": "allowAndName", "eventsEnabled": True,
-                "browserContextId": info["targetInfo"]["browserContextId"],
-                "downloadPath": windows_root.rstrip("/\\") + "\\" + folder.name,
-            })
-            yield folder
-        finally:
-            await session.detach()
-
-
-def _desktop_chrome_endpoint() -> str:
-    connection = HTTPConnection("host.docker.internal", 9222, timeout=5)
-    try:
-        connection.request("GET", "/json/version", headers={"Host": "localhost"})
-        response = connection.getresponse()
-        if response.status != 200:
-            raise OSError("Desktop Chrome discovery failed.")
-        path = urlsplit(json.load(response)["webSocketDebuggerUrl"]).path
-        return urlunsplit(("ws", f"{gethostbyname('host.docker.internal')}:9222", path, "", ""))
-    finally:
-        connection.close()
-
-
 async def open_browser(playwright: Playwright, settings: Settings, *, headless: bool) -> Browser:
     if settings.chrome_cdp:
         endpoint = "http://127.0.0.1:9222"
-        if os.getenv("DOCKER_WINDOWS_CHROME_DIR"):
-            endpoint = await asyncio.to_thread(_desktop_chrome_endpoint)
         return await playwright.chromium.connect_over_cdp(endpoint, timeout=10000)
     return await playwright.firefox.launch(headless=headless, timeout=30000)
 

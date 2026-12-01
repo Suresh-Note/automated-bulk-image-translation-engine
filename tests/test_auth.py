@@ -97,6 +97,8 @@ def test_batches_files_downloads_and_reuse_are_private(tmp_path, monkeypatch):
 
         request = {"files": ["same.png"], "request_key": "same-key"}
         one = client.post("/batches", headers=first, json=request).json()["id"]
+        assert client.get("/inputs", headers=first).json()["remaining_images"] == 99
+        assert client.get("/inputs", headers=second).json()["remaining_images"] == 100
         two = client.post("/batches", headers=second, json=request).json()["id"]
         assert one != two
         assert client.post("/batches", headers=first, json=request).json()["id"] == one

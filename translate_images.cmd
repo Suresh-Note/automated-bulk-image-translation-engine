@@ -48,7 +48,7 @@ exit /b %ERRORLEVEL%
 :frontend
 title Image Text Translate - Frontend
 echo Starting Image Translate...
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\start_frontend.ps1" -Docker
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\start_frontend.ps1"
 set "RESULT=%ERRORLEVEL%"
 if not "%RESULT%"=="0" (
     echo.

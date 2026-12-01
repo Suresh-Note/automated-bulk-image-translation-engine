@@ -47,6 +47,7 @@ const filters = [
 
 export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (batch: Batch) => void }) {
   const [removing, setRemoving] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [position, setPosition] = useState<number | null>(null);
@@ -58,6 +59,8 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
   const trigger = useRef<HTMLButtonElement>(null);
   const baseUrl = translationApi + "/" + batch.id;
   const translated = batch.images.filter((image) => image.output_path);
+  const pendingReview = translated.filter((image) => image.status === "needs_review").length;
+  const approved = translated.filter((image) => ["succeeded", "reused"].includes(image.status)).length;
   const visible = batch.images.filter((image) =>
     (filter === "all" || (filter === "translated" ? image.output_path : image.status === filter)) &&
     image.filename.toLowerCase().includes(query.trim().toLowerCase()) &&
@@ -115,17 +118,35 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
     }
   }
 
-  async function saveAll() {
+  async function review(decision: "approve" | "reject") {
+    if (!preview || reviewing) return;
+    setReviewing(true);
+    setDownloadError("");
+    try {
+      const updated = await getJson<Batch>(baseUrl + "/review/" + preview.position, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }),
+      });
+      onUpdate(updated);
+      setPosition(null);
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : "Could not save the review.");
+    } finally {
+      setReviewing(false);
+    }
+  }
+
+  async function saveAll(approvedOnly = false) {
     setPreparing(true);
     setDownloadError("");
     try {
-      const response = await fetch(baseUrl + "/archive?prepare=1");
+      const archive = baseUrl + "/archive?approved=" + (approvedOnly ? "1" : "0");
+      const response = await fetch(archive + "&prepare=1");
       if (!response.ok) {
         const error = await response.json().catch(() => null);
         throw new Error(error?.detail ?? "Could not prepare the ZIP. Try again.");
       }
       // Let the browser stream the archive to disk.
-      downloadFile(baseUrl + "/archive", "translated-" + batch.id + ".zip");
+      downloadFile(archive, (approvedOnly ? "approved-" : "translated-") + batch.id + ".zip");
     } catch (error) {
       setDownloadError(error instanceof Error ? error.message : "Could not download the ZIP.");
     } finally {
@@ -138,13 +159,17 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="results-heading" className="text-sm font-semibold">Results</h2>
-          <p className="mt-1 text-xs text-muted-foreground">{translated.length} translated of {batch.total} images</p>
+          <p className="mt-1 text-xs text-muted-foreground">{pendingReview} ready for review · {approved} approved</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" size="sm">
+          {!batch.poll && <Button asChild variant="outline" size="sm">
             <a href={baseUrl + "/report"}><Download aria-hidden="true" />CSV report</a>
-          </Button>
-          {translated.length > 0 && (
+          </Button>}
+          {approved > 0 && !batch.poll && (
+            <Button size="sm" variant="outline" disabled={preparing || removing || reviewing || batch.counts.running > 0}
+              onClick={() => void saveAll(true)}><Download aria-hidden="true" />Download approved PNGs</Button>
+          )}
+          {translated.length > 0 && !batch.poll && (
             <Button size="sm" type="button" disabled={preparing || removing || batch.counts.running > 0}
               onClick={() => void saveAll()}>
               {preparing ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
@@ -254,10 +279,14 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
                   Next<ChevronRight aria-hidden="true" />
                 </Button>
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 <Button variant="outline" size="sm" onClick={() => { setOriginal(!original); setImageError(""); }}>
                   {original ? "Show translation" : "Compare original"}
                 </Button>
+                {preview?.status === "needs_review" && <>
+                  <Button size="sm" disabled={reviewing || removing || preparing} onClick={() => void review("approve")}>Approve</Button>
+                  <Button variant="outline" size="sm" disabled={reviewing || removing || preparing} onClick={() => void review("reject")}>Reject</Button>
+                </>}
                 {preview && <Button size="sm" onClick={() => void saveImage(preview.position, preview.filename)}>
                   <Download aria-hidden="true" />PNG
                 </Button>}

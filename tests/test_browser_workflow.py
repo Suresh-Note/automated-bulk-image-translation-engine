@@ -112,6 +112,15 @@ def test_member_translates_downloads_and_reopens_history(workspace):
         assert report.ok
         assert "browser-ad.png" in report.text()
         assert any("needs_review" in row for row in csv.reader(StringIO(report.text())))
+        page.get_by_role("button", name="Review browser-ad.png").click()
+        page.get_by_role("button", name="Approve", exact=True).click()
+        expect(page.get_by_text("0 ready for review · 1 approved")).to_be_visible()
+        with page.expect_download() as approved:
+            page.get_by_role("button", name="Download approved PNGs").click()
+        with ZipFile(approved.value.path()) as archive:
+            assert archive.namelist() == ["browser-ad.png"]
+        page.reload()
+        expect(page.get_by_text("0 ready for review · 1 approved")).to_be_visible()
         page.get_by_role("button", name="Translation history").click()
         expect(page.get_by_role("dialog", name="Translation history").get_by_text("browser-ad.png")).to_be_visible()
         page.get_by_role("button", name="Close history").click()

@@ -30,6 +30,8 @@ def test_shared_queue_priorities_quota_cancel_retry_and_retention(tmp_path):
                 sources[owner, name] = image
 
         ordinary = service.submit(BatchRequest(files=["one.png"]), first)
+        assert service.db.remaining_images(first) == 0
+        assert service.db.remaining_images(second) == 4
         with pytest.raises(MemberLimitError, match="quota reached"):
             service.submit(BatchRequest(files=["two.png"]), first)
         urgent = service.submit(BatchRequest(files=["one.png", "two.png"]), second)
