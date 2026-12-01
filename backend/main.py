@@ -143,11 +143,20 @@ async def browser_session(settings: Settings):
                     )
             except (OSError, PlaywrightError) as error:
                 raise TranslationRetryableError(f"Could not open the translation browser: {error}") from error
-            return await translate_image(
-                browser, source, destination, source_language=source_language, target_language=target,
-                timeout_seconds=settings.timeout_seconds,
-                debug_directory=debug_directory if settings.debug else None,
-            )
+            try:
+                return await translate_image(
+                    browser, source, destination, source_language=source_language, target_language=target,
+                    timeout_seconds=settings.timeout_seconds,
+                    debug_directory=debug_directory if settings.debug else None,
+                )
+            except TranslationRetryableError as error:
+                if error.code == "BROWSER_SESSION_FAILED" and not settings.chrome_cdp:
+                    failed_browser, browser = browser, None
+                    try:
+                        await failed_browser.close()
+                    except PlaywrightError:
+                        pass  # A crashed browser can disconnect during cleanup.
+                raise
 
         yield translate
 
@@ -789,6 +798,12 @@ class BatchService:
 def create_app(settings: Settings = SETTINGS, translation_session=browser_session) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
+        if settings.browser_engine == "chromium" and not settings.chrome_cdp:
+            async with async_playwright() as playwright:
+                async with await open_browser(playwright, settings, headless=settings.headless) as browser:
+                    async with await browser.new_context(accept_downloads=True, locale="en-US") as context:
+                        page = await context.new_page()
+                        await page.set_content("<title>Worker ready</title>")
         service = BatchService(settings)
         settings.state_dir.mkdir(parents=True, exist_ok=True)
         if settings.state_dir.resolve() != settings.state_dir:

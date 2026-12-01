@@ -1,6 +1,7 @@
 """Tests for the single-image translation workflow."""
 
 import asyncio
+import os
 from dataclasses import dataclass, field
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,6 +16,7 @@ from PIL import Image
 from playwright.async_api import async_playwright
 
 from backend import translator
+from backend.config import Settings
 from backend.translator import TranslationAccessError, TranslationError, TranslationRetryableError
 from backend.utils import ImageValidationError
 
@@ -203,11 +205,12 @@ def output_dir(tmp_path):
 
 
 @pytest.fixture(scope="module")
-def firefox():
+def browser_session():
     with asyncio.Runner() as runner:
         playwright = runner.run(async_playwright().start())
         try:
-            browser = runner.run(playwright.firefox.launch(headless=True))
+            settings = Settings(browser_engine=os.getenv("TEST_BROWSER_ENGINE", "firefox"))
+            browser = runner.run(translator.open_browser(playwright, settings, headless=True))
             try:
                 yield runner, browser
             finally:
@@ -217,8 +220,8 @@ def firefox():
 
 
 @pytest.fixture
-def translate(firefox, site, source, output_dir):
-    runner, browser = firefox
+def translate(browser_session, site, source, output_dir):
+    runner, browser = browser_session
 
     def run(*, deadline=None, **options):
         options.setdefault("timeout_seconds", 12)
@@ -255,7 +258,7 @@ def test_translates_image_and_saves_actual_download_format(
     assert result.evidence["source_language"] == source_code
     assert result.image_info.format == image_format
     assert result.evidence["preview_matches_download"] is True
-    assert result.evidence["browser"] == "firefox"
+    assert result.evidence["browser"] == os.getenv("TEST_BROWSER_ENGINE", "firefox")
     assert result.evidence["upload_method"] == "image_file_input"
     assert result.evidence["uploaded_file"]["sha256"] == result.evidence["original_sha256"]
     assert result.output_path == output_dir / name

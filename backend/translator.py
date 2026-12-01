@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import logging
 import os
 from base64 import b64decode
 from contextlib import suppress
@@ -171,8 +172,10 @@ async def translate_image(
     except OSError as error:
         raise TranslationError(f"Could not create a download in {destination}.") from error
 
+    stage = "create the browser context"
     try:
         async with await browser.new_context(accept_downloads=True, locale="en-US") as context:
+            stage = "open the browser page"
             page = await context.new_page()
             try:
                 preview = await _download_translation(
@@ -195,6 +198,7 @@ async def translate_image(
                 error.evidence = {**evidence, **error.evidence}
                 raise
 
+            stage = "close the browser context"
         preferred_name = Path(output_image_name(source, image_info.format))
         for number in count(1):
             stem = preferred_name.stem if number == 1 else f"{preferred_name.stem}_{number}"
@@ -207,7 +211,8 @@ async def translate_image(
     except OSError as error:
         raise TranslationError(f"Could not save the translated image in {destination}.") from error
     except PlaywrightError as error:
-        raise TranslationRetryableError("The browser could not open or close the translation page.") from error
+        logging.getLogger(__name__).warning("Failed to %s (%s): %s", stage, browser.browser_type.name, str(error).splitlines()[0])
+        raise TranslationRetryableError(f"Could not {stage}.", code="BROWSER_SESSION_FAILED", evidence=evidence) from error
     finally:
         staged.unlink(missing_ok=True)
 
@@ -286,7 +291,7 @@ async def _download_translation(
     if os.getenv("TRANSLATION_NETWORK_DEBUG", "").lower() == "true":
         page.on(
             "response",
-            lambda response: print("NET", response.status, response.request.method, urlsplit(response.url).hostname, urlsplit(response.url).path[:150])
+            lambda response: print("NET", response.status, response.request.method, urlsplit(response.url).hostname)
             if response.request.resource_type in ("fetch", "xhr") else None,
         )
         page.on("requestfailed", lambda request: print("REQFAIL", request.resource_type, urlsplit(request.url).hostname))
@@ -455,7 +460,7 @@ async def open_browser(playwright: Playwright, settings: Settings, *, headless: 
     if settings.chrome_cdp:
         endpoint = "http://127.0.0.1:9222"
         return await playwright.chromium.connect_over_cdp(endpoint, timeout=10000)
-    return await playwright.firefox.launch(headless=headless, timeout=30000)
+    return await playwright[settings.browser_engine].launch(headless=headless, timeout=30000)
 
 
 async def _run_once(args: argparse.Namespace) -> TranslationResult:

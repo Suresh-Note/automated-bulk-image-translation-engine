@@ -37,8 +37,11 @@ class Settings:
     member_capacity: int = 50
     default_monthly_quota: int = 1000
     retention_days: int = 30
+    browser_engine: str = "firefox"
 
     def __post_init__(self) -> None:
+        if self.browser_engine not in {"firefox", "chromium"}:
+            raise ValueError("TRANSLATION_BROWSER must be firefox or chromium.")
         if not 1 <= self.backend_port <= 65535:
             raise ValueError("BACKEND_PORT must be between 1 and 65535.")
         if not 1 <= self.max_batch_size <= 100:
@@ -87,6 +90,7 @@ class Settings:
             max_attempts=int(getenv("TRANSLATION_MAX_ATTEMPTS", "3")),
             retry_delay_seconds=float(getenv("TRANSLATION_RETRY_DELAY_SECONDS", "5")),
             headless=flag("TRANSLATION_HEADLESS", "false"),
+            browser_engine=getenv("TRANSLATION_BROWSER", "firefox").strip().lower(),
             debug=flag("TRANSLATION_DEBUG", "true"),
             chrome_cdp=flag("TRANSLATION_CHROME_CDP", "false"),
             auth_mode=getenv("AUTH_MODE", "supabase"),
