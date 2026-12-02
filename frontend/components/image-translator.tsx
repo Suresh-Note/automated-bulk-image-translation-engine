@@ -73,6 +73,9 @@ export function ImageTranslator({ account }: { account?: Account }) {
   const [uploadNotice, setUploadNotice] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
+  const resumeInput = useRef<HTMLInputElement>(null);
+  const [previousUploads, setPreviousUploads] = useState<string[]>([]);
+  const [resumeSelection, setResumeSelection] = useState(false);
   const readingRef = useRef(false);
   const resultsHeading = useRef<HTMLHeadingElement>(null);
   const userStarted = useRef(false);
@@ -82,9 +85,10 @@ export function ImageTranslator({ account }: { account?: Account }) {
 
   useEffect(() => {
     if (userStarted.current) return;
-    let id: string | null = null;
+    const linkedId = new URL(window.location.href).searchParams.get("batch");
+    let id = linkedId;
     try {
-      id = sessionStorage.getItem(batchStorageKey);
+      id ??= sessionStorage.getItem(batchStorageKey);
     } catch {
       // The latest local batch is still available when storage is restricted.
     }
@@ -101,7 +105,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
           return null;
         })
         : null;
-      if (saved || controller.signal.aborted) return saved;
+      if (saved || linkedId || controller.signal.aborted) return saved;
       const latest = await getJson<{ batch: Batch | null }>(translationApi + "/latest", options);
       return latest.batch;
     }
@@ -184,6 +188,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
   }, [batchId, shouldPoll, wasPolling, reviewedCounts, connectionAttempt]);
 
   function openSavedBatch(saved: Batch) {
+    setPreviousUploads([]);
     userStarted.current = true;
     if (batch && (batch.poll || batch.queue || historyBatch)) {
       setHistoryBatch(saved.id === batch.id ? null : saved);
@@ -199,6 +204,58 @@ export function ImageTranslator({ account }: { account?: Account }) {
   }
 
   const selectedBytes = files.reduce((bytes, entry) => bytes + entry.file.size, 0);
+  async function resumeFolder(entries: UploadImage[]) {
+    if (uploadDisabled || readingRef.current || files.length) return;
+    readingRef.current = true;
+    setReading(true);
+    setMessage("");
+    setUploadNotice("");
+    setPreviousUploads([]);
+    const selected: UploadImage[] = [];
+    const submitted: string[] = [];
+    let bytes = 0;
+    let deferred = 0;
+    try {
+      const images = entries.filter(({ file }) => isUploadImage(file));
+      if (!images.length) throw new Error("This folder contains no supported images.");
+      for (let offset = 0; offset < images.length; offset += 100) {
+        const group = images.slice(offset, offset + 100);
+        const hashes: string[] = [];
+        for (const { file } of group) {
+          if (file.size > maxUploadBytes) throw new Error(file.name + " exceeds the upload limit.");
+          const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+          hashes.push(Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join(""));
+        }
+        const known = await getJson<{ submitted: string[] }>(translationApi + "/check-uploads", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ hashes, source_language: source, target_language: target }),
+        });
+        const matches = new Set(known.submitted);
+        group.forEach((entry, i) => {
+          if (matches.has(hashes[i])) submitted.push(entry.path);
+          else if (selected.length < Math.min(maxFiles, quotaRemaining ?? maxFiles) && bytes + entry.file.size <= maxUploadBytes) {
+            selected.push(entry);
+            bytes += entry.file.size;
+          } else deferred++;
+        });
+      }
+      setPreviousUploads(submitted);
+      setUploadNotice(`${selected.length} missing images selected. ${deferred} left for a later batch.`);
+      if (selected.length) {
+        setResumeSelection(true);
+        userStarted.current = true;
+        setHistoryBatch(null);
+        setBatch(null);
+        setFiles(selected);
+        rememberBatch();
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not check the folder. Select it again to retry.");
+    } finally {
+      readingRef.current = false;
+      setReading(false);
+    }
+  }
   const addImages = useCallback(async (selection: UploadSource, emptyMessage = "No supported images found. Choose JPG, JPEG, PNG, or WebP files.") => {
     if (uploadDisabled || readingRef.current) return;
     readingRef.current = true;
@@ -207,6 +264,10 @@ export function ImageTranslator({ account }: { account?: Account }) {
     setUploadNotice("");
 
     const next = new Map(files.map((entry) => [uploadKey(entry), entry]));
+    if (!files.length) {
+      setPreviousUploads([]);
+      setResumeSelection(false);
+    }
     let bytes = selectedBytes;
     let skipped = 0;
     let duplicates = 0;
@@ -279,16 +340,29 @@ export function ImageTranslator({ account }: { account?: Account }) {
     setMessage("");
     setUploadNotice("");
     try {
-      const form = new FormData();
-      files.forEach(({ file }) => form.append("files", file));
-      form.set("source_language", source);
-      form.set("target_language", target);
-      const submitted = await getJson<Batch>(translationApi, { method: "POST", body: form });
-      setBatch(submitted);
-      rememberBatch(submitted.id);
-      setFiles([]);
+      const step = resumeSelection ? 10 : files.length;
+      for (let offset = 0; offset < files.length; offset += step) {
+        const form = new FormData();
+        files.slice(offset, offset + step).forEach(({ file }) => form.append("files", file));
+        form.set("source_language", source);
+        form.set("target_language", target);
+        const submitted = await getJson<Batch>(translationApi, {
+          method: "POST", body: form, headers: resumeSelection ? { "X-Resume-Folder": "1" } : undefined,
+        });
+        setBatch(submitted);
+        rememberBatch(submitted.id);
+        setFiles(files.slice(offset + step));
+      }
+      if (files.length > step) setUploadNotice("Folder submitted. Open History to review each batch.");
+      setResumeSelection(false);
+      setPreviousUploads([]);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "The batch could not be started.");
+      const detail = error instanceof Error ? error.message : "The batch could not be started.";
+      if (resumeSelection) {
+        setFiles([]);
+        setResumeSelection(false);
+        setMessage(detail + " Choose Resume folder again to check which images were accepted.");
+      } else setMessage(detail);
     } finally {
       setSubmitting(false);
       setSettingsVersion(value => value + 1);
@@ -349,14 +423,19 @@ export function ImageTranslator({ account }: { account?: Account }) {
           {account?.role === "admin" && <Button asChild variant="outline"><Link href="/admin">Admin Dashboard</Link></Button>}
           {account?.error && <p role="alert" className="text-sm text-destructive">{account.error}</p>}
           <div className="grid gap-3 sm:grid-cols-2">
-            <LanguageField source value={source} onChange={setSource} disabled={busy} />
-            <LanguageField value={target} onChange={setTarget} disabled={busy} />
+            <LanguageField source value={source} onChange={setSource} disabled={busy || reading || (resumeSelection && !!files.length)} />
+            <LanguageField value={target} onChange={setTarget} disabled={busy || reading || (resumeSelection && !!files.length)} />
           </div>
 
           <input ref={input} type="file" accept=".jpg,.jpeg,.png,.webp" className="sr-only"
             tabIndex={-1} multiple disabled={uploadDisabled} aria-label="Image files"
             onChange={(event) => {
               if (event.target.files?.length) void addImages(selectedImages(event.target.files));
+              event.target.value = "";
+            }} />
+          <input ref={resumeInput} type="file" webkitdirectory="" hidden multiple aria-label="Resume image folder"
+            onChange={(event) => {
+              if (event.target.files) void resumeFolder(selectedImages(event.target.files));
               event.target.value = "";
             }} />
           <input ref={folderInput} type="file" webkitdirectory="" className="sr-only"
@@ -389,6 +468,8 @@ export function ImageTranslator({ account }: { account?: Account }) {
               <Button type="button" variant="outline" size="lg" disabled={uploadDisabled} onClick={() => folderInput.current?.click()}>
                 <FolderOpen aria-hidden="true" /> Choose folder
               </Button>
+              <Button type="button" variant="outline" size="lg" disabled={uploadDisabled || files.length > 0}
+                onClick={() => resumeInput.current?.click()}>Resume folder</Button>
               <Button type="button" variant="outline" size="lg" disabled={uploadDisabled}
                 onClick={() => void addImages(clipboardImages(), "Copy an image or screenshot, then paste it here.")}>
                 <ClipboardPaste aria-hidden="true" /> Paste images
@@ -398,6 +479,10 @@ export function ImageTranslator({ account }: { account?: Account }) {
           </div>
 
           {uploadNotice && <p role="status" className="text-sm text-muted-foreground">{uploadNotice}</p>}
+          {previousUploads.length > 0 && <details className="text-sm">
+            <summary>{previousUploads.length} previously submitted {previousUploads.length === 1 ? "image" : "images"}</summary>
+            <ul className="max-h-32 overflow-auto">{previousUploads.map(path => <li key={path}>{path}</li>)}</ul>
+          </details>}
           {quotaRemaining !== null && <p className="text-sm text-muted-foreground">
             {quotaRemaining} {quotaRemaining === 1 ? "image" : "images"} remaining this month.
           </p>}
@@ -410,7 +495,7 @@ export function ImageTranslator({ account }: { account?: Account }) {
               <div className="flex flex-wrap items-center justify-between gap-1 border-b px-3 py-1.5">
                 <span className="text-xs text-muted-foreground" role="status">{files.length} / {maxFiles} selected · {uploadSize(selectedBytes)} / 128 MB</span>
                 <Button type="button" variant="ghost" size="sm" disabled={uploadDisabled}
-                  onClick={() => { setFiles([]); setMessage(""); setUploadNotice(""); }}>Clear selection</Button>
+                  onClick={() => { setFiles([]); setMessage(""); setUploadNotice(""); setPreviousUploads([]); setResumeSelection(false); }}>Clear selection</Button>
               </div>
               <ul className="max-h-36 divide-y overflow-y-auto" aria-label="Selected images">
                 {files.map((entry) => (
@@ -460,6 +545,12 @@ export function ImageTranslator({ account }: { account?: Account }) {
             <div><dt className="text-xs text-muted-foreground">Failed</dt><dd className={"mt-1.5 text-lg font-semibold tabular-nums " + (failed ? "text-destructive" : "text-emerald-700 dark:text-emerald-400")}>{failed}</dd></div>
           </dl>
           {paused && <p role="status" className="mt-3 text-sm text-amber-800 dark:text-amber-300">{paused}</p>}
+          {batch?.poll && !paused && !reconnecting && !batch.cancel_requested && <p className="mt-2 text-sm text-muted-foreground">
+            {batch.estimated_seconds
+              ? "Estimated time remaining: " + batch.estimated_seconds.map(seconds =>
+                seconds < 60 ? seconds + " sec" : Math.ceil(seconds / 60) + " min").join(" – ")
+              : "Estimating time after the first image finishes."}
+          </p>}
           {batch && <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-muted-foreground capitalize">
               {batchLabel}

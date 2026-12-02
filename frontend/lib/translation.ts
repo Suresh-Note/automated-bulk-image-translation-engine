@@ -51,6 +51,7 @@ export function queueLabel(queue: QueueStatus) {
 }
 
 export type BatchProgress = {
+  estimated_seconds?: [number, number] | null;
   id: string;
   source_language: string;
   target_language: string;

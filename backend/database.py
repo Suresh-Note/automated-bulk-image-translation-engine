@@ -630,7 +630,19 @@ class Database:
                 pause = {"pause_reason": "Translation processing is paused by the provider."}
         queue = (self._queue_states(connection, admin, provider_pause is not None).get(batch_id)
                  if batch["status"] in {"queued", "running", "paused"} else None)
-        return {**dict(batch), "provider_pause": pause, "queue": queue}
+        pace = []
+        if queue and not pause and batch["status"] in {"queued", "running"}:
+            recent = connection.execute(
+                """SELECT started_at, finished_at FROM attempts WHERE batch_id=?
+                   AND finished_at > started_at AND outcome IN ('needs_review','succeeded','reused','already_target')
+                   ORDER BY finished_at DESC LIMIT 10""", (batch_id,),
+            ).fetchall()
+            # Intervals between completions include time spent waiting for other workspaces.
+            for current, previous in zip(recent, recent[1:]):
+                pace.append(current["finished_at"] - previous["finished_at"])
+            if recent and not pace:
+                pace.append(recent[0]["finished_at"] - recent[0]["started_at"])
+        return {**dict(batch), "provider_pause": pause, "queue": queue, "recent_pace": sorted(pace)}
 
     def progress(self, batch_id: str, admin: str = "") -> dict | None:
         with self._transaction() as connection:
@@ -671,6 +683,19 @@ class Database:
                     if entry["finished_at"] is not None
                 )
             return {**batch, "images": jobs}
+
+    def submitted_images(self, hashes: list[str], source: str, target: str, owner: str) -> dict[str, str]:
+        placeholders = ",".join("?" for _ in hashes)
+        with self._transaction() as connection:
+            rows = connection.execute(
+                f"""SELECT j.source_hash, b.id FROM jobs j JOIN batches b ON b.id=j.batch_id
+                    WHERE j.source_hash IN ({placeholders}) AND b.owner_id=?
+                    AND b.source_language=? COLLATE NOCASE AND b.target_language=? COLLATE NOCASE
+                    AND b.artifacts_expired_at IS NULL AND j.status NOT IN ('failed','removed','cancelled')
+                    ORDER BY b.created_at""",
+                (*hashes, owner, source, target),
+            )
+            return dict(rows)
 
     def cached_output(self, source_hash: str, target: str, source: str = "auto", owner: str = "") -> sqlite3.Row | None:
         with self._transaction() as connection:

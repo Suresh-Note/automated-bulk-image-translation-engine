@@ -62,7 +62,7 @@ _EXPORTABLE = {"completed", "completed_with_errors"}
 _FINISHED = _EXPORTABLE | {"failed", "already_target", "cancelled"}
 MAX_UPLOAD_BYTES = 128 * 1024 * 1024
 UPLOAD_CHUNK_BYTES = 256 * 1024
-API_VERSION = "0.4.3"
+API_VERSION = "0.5.0"
 
 
 class BatchRequest(BaseModel):
@@ -75,6 +75,12 @@ class BatchRequest(BaseModel):
 class ImageReview(BaseModel):
     decision: Literal["approve", "reject", "already_target"]
     note: str = Field(default="", max_length=500)
+
+
+class UploadCheck(BaseModel):
+    hashes: list[Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]] = Field(min_length=1, max_length=100)
+    source_language: str = Field(max_length=64)
+    target_language: str = Field(max_length=64)
 
 
 class UploadParser(MultiPartParser):
@@ -223,7 +229,7 @@ class BatchService:
             key=lambda name: (name.casefold(), name),
         )
 
-    def submit_upload(self, files: list[UploadFile], request: BatchRequest, owner: str) -> str:
+    def submit_upload(self, files: list[UploadFile], request: BatchRequest, owner: str, resume: bool = False) -> str:
         incoming = self.state / ".incoming" / (owner or "local")
         incoming.mkdir(parents=True, exist_ok=True)
         if incoming.resolve() != incoming:
@@ -243,6 +249,13 @@ class BatchService:
                     copyfileobj(file.file, destination, UPLOAD_CHUNK_BYTES)
                 validate_image(source)
                 sources.append(source)
+            if resume:
+                language, target = translation_languages(request.source_language, request.target_language or self.settings.default_target)
+                hashes = [sha256_file(path) for path in sources]
+                with self.submit_lock:
+                    known = self.db.submitted_images(hashes, language, target, owner)
+                    missing = [path for path, digest in zip(sources, hashes) if digest not in known]
+                    return self.commit_upload(missing, request, owner) if missing else known[hashes[0]]
             return self.commit_upload(sources, request, owner)
         finally:
             if folder.resolve().parent == incoming:
@@ -387,7 +400,14 @@ class BatchService:
         poll = bool(batch["cancel_requested"] and counts["running"]) or (
             batch["status"] in {"queued", "running"} and batch["provider_pause"] is None
         )
-        return {"counts": counts, "total": sum(counts.values()), "poll": poll}
+        pace = batch.pop("recent_pace", [])
+        remaining = counts["pending"] + counts["running"]
+        estimate = None
+        if poll and remaining and pace and not batch["cancel_requested"]:
+            low = pace[(len(pace) - 1) // 4] * remaining
+            high = pace[(3 * len(pace)) // 4] * remaining
+            estimate = [max(1, round(low * 0.8)), max(1, round(high * 1.2))]
+        return {"counts": counts, "total": sum(counts.values()), "poll": poll, "estimated_seconds": estimate}
 
     def progress(self, batch_id: str) -> dict:
         batch = self.db.progress(batch_id, self.settings.admin_user_id)
@@ -1015,6 +1035,11 @@ def create_app(settings: Settings = SETTINGS, translation_session=browser_sessio
     async def submit_batch(request: BatchRequest, owner: Owner) -> dict:
         return await enqueue(owner, request)
 
+    @private.post("/uploads/check")
+    def check_uploads(request: UploadCheck, owner: Owner) -> dict:
+        return {"submitted": list(batches().db.submitted_images(
+            request.hashes, request.source_language, request.target_language, owner))}
+
     @private.post("/batches/upload", status_code=status.HTTP_202_ACCEPTED)
     async def upload_batch(request: Request, owner: Owner) -> dict:
         async with uploaded_form(request, owner, settings.max_batch_size) as form:
@@ -1028,15 +1053,15 @@ def create_app(settings: Settings = SETTINGS, translation_session=browser_sessio
                                        target_language=form.get("target_language"))
             except ValueError as error:
                 raise HTTPException(422, "Choose valid source and target languages.") from error
-            return await enqueue(owner, details, files)
+            return await enqueue(owner, details, files, resume=request.headers.get("X-Resume-Folder") == "1")
 
-    async def enqueue(owner: str, request: BatchRequest, files: list[UploadFile] | None = None) -> dict:
+    async def enqueue(owner: str, request: BatchRequest, files: list[UploadFile] | None = None, *, resume: bool = False) -> dict:
         service = batches()
         try:
             if files is None:
                 batch_id = await run_in_threadpool(service.submit, request, owner)
             else:
-                batch_id = await run_in_threadpool(service.submit_upload, files, request, owner)
+                batch_id = await run_in_threadpool(service.submit_upload, files, request, owner, resume)
         except MemberLimitError as error:
             raise HTTPException(429, str(error)) from error
         except (ValueError, ImageValidationError) as error:

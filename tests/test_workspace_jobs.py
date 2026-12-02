@@ -12,6 +12,20 @@ from backend.main import BatchRequest, BatchService
 from backend.utils import sha256_file
 
 
+def test_estimate_uses_completed_work_and_hides_on_pause(tmp_path):
+    service = BatchService(Settings(data_dir=tmp_path / "data"))
+    service.initialize().close()
+    service.db.create_batch("eta", "en", None, "{}", [("a.png", "a"), ("b.png", "b")], "manifest")
+    assert service.progress("eta")["estimated_seconds"] is None
+    first = service.db.claim()
+    service.db.finish(first, "already_target")
+    with service.db._transaction(write=True) as connection:
+        connection.execute("UPDATE attempts SET started_at=finished_at-10 WHERE batch_id='eta'")
+    assert service.progress("eta")["estimated_seconds"] == [8, 12]
+    service.db.finish(service.db.claim(), "access", message="Provider unavailable")
+    assert service.progress("eta")["estimated_seconds"] is None
+
+
 def test_shared_queue_priorities_quota_cancel_retry_and_retention(tmp_path):
     settings = Settings(data_dir=tmp_path, retention_days=1)
     service = BatchService(settings)

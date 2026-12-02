@@ -89,6 +89,18 @@
               "name": "available_files",
               "value": "={{ $json.files }}",
               "type": "array"
+            },
+            {
+              "id": "49d02f6f-f35a-4afb-a1a6-6a128208f386",
+              "name": "notification_url",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "828ae8e6-5386-4406-a04f-c6bfd2fb89bc",
+              "name": "workspace_url",
+              "value": "http://127.0.0.1:3000",
+              "type": "string"
             }
           ]
         },
@@ -324,7 +336,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        320,
+        960,
         112
       ],
       "id": "84456a2e-fca4-4589-8d75-d530367be039",
@@ -338,11 +350,83 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        552,
+        1180,
         64
       ],
       "id": "6e6e1e56-0672-418f-b0cc-10c506db7130",
       "name": "Stop and report batch failure"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "42132929-f885-45ad-95e4-2ab42049458a",
+              "leftValue": "={{ !!$('Edit Fields').first().json.notification_url && ['needs_review','completed','completed_with_errors','already_target','failed'].includes($json.status) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        300,
+        112
+      ],
+      "id": "6932f29c-bff4-4c76-a39b-140d474bb562",
+      "name": "Notify on completion?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Edit Fields').first().json.notification_url }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { batch_id: $json.batch_id, status: $json.status, ready_for_review: $json.needs_review, failed: $json.failed, batch_url: $('Edit Fields').first().json.workspace_url.replace(/\\/$/, '') + '/?batch=' + $json.batch_id } }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        520,
+        -80
+      ],
+      "id": "765128d5-911b-438c-bc50-204c808893c7",
+      "name": "Send completion notification",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify($('Edit Fields1').first().json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        740,
+        -80
+      ],
+      "id": "c3eeedc2-3847-49c2-aafe-d4dfddc4e6c1",
+      "name": "Continue with batch summary"
     }
   ],
   "pinData": {},
@@ -446,7 +530,7 @@
       "main": [
         [
           {
-            "node": "Batch needs attention",
+            "node": "Notify on completion?",
             "type": "main",
             "index": 0
           }
@@ -464,6 +548,46 @@
         ],
         []
       ]
+    },
+    "Notify on completion?": {
+      "main": [
+        [
+          {
+            "node": "Send completion notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Batch needs attention",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send completion notification": {
+      "main": [
+        [
+          {
+            "node": "Continue with batch summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continue with batch summary": {
+      "main": [
+        [
+          {
+            "node": "Batch needs attention",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -471,7 +595,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "b8831b6f-275d-47f8-9a64-9c23b79bb0d6",
+  "versionId": "1552caca-f78c-4373-9724-d59045419bcd",
   "meta": {
     "instanceId": "94fd2bdfb80be234f3d4b61378b1bccd9163776b5b0e2a9669628313d0538388"
   },

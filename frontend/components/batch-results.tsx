@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { ChevronLeft, ChevronRight, Download, FileImage, LoaderCircle, Maximize, Minimize, Search, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, LoaderCircle, Maximize, Minimize, Search, Trash2, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -53,7 +53,9 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
   const [position, setPosition] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [original, setOriginal] = useState(false);
-  const [imageError, setImageError] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const panes = useRef<(HTMLDivElement | null)[]>([]);
+  const [failedUrls, setFailedUrls] = useState<string[]>([]);
   const [downloadError, setDownloadError] = useState("");
   const [preparing, setPreparing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -69,14 +71,14 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
   const reviewImages = visible.filter((image) => image.output_path);
   const index = reviewImages.findIndex((image) => image.position === position);
   const preview = reviewImages[index];
-  const previewUrl = preview ? baseUrl + (original ? "/original/" : "/image/") + preview.position : "";
 
   function openPreview(event: MouseEvent<HTMLButtonElement>, next: number) {
     trigger.current = event.currentTarget;
     setPosition(next);
     setExpanded(false);
+    setZoom(1);
     setOriginal(false);
-    setImageError("");
+    setFailedUrls([]);
     setDownloadError("");
   }
 
@@ -84,12 +86,19 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
     const next = reviewImages[index + offset];
     if (next) {
       setPosition(next.position);
-      setImageError("");
+      setFailedUrls([]);
       setDownloadError("");
     }
   }
 
   function navigate(event: KeyboardEvent) {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || reviewing || removing || preparing) return;
+    if (event.target instanceof HTMLSelectElement) return;
+    if (preview?.status === "needs_review" && ["a", "r"].includes(event.key.toLowerCase())) {
+      event.preventDefault();
+      void review(event.key.toLowerCase() === "a" ? "approve" : "reject");
+      return;
+    }
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       move(event.key === "ArrowLeft" ? -1 : 1);
@@ -127,7 +136,10 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }),
       });
       onUpdate(updated);
-      setPosition(null);
+      const next = [...reviewImages.slice(index + 1), ...reviewImages.slice(0, index)]
+        .find(image => updated.images.some(row => row.position === image.position && row.status === "needs_review"));
+      setPosition(next?.position ?? null);
+      setFailedUrls([]);
     } catch (error) {
       setDownloadError(error instanceof Error ? error.message : "Could not save the review.");
     } finally {
@@ -248,7 +260,7 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
               <div className="min-w-0">
                 <Dialog.Title className="truncate text-sm font-semibold">{preview?.filename}</Dialog.Title>
                 <Dialog.Description className="mt-0.5 text-xs text-muted-foreground">
-                  {original ? "Original" : "Translation"} · {index + 1} of {reviewImages.length}
+                  {index + 1} of {reviewImages.length} · A approve · R reject · ← → navigate
                 </Dialog.Description>
               </div>
               <div className="flex shrink-0 gap-1">
@@ -261,14 +273,27 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
                 </Dialog.Close>
               </div>
             </header>
-            <div className="review-image-area">
-              {imageError && imageError === previewUrl ? (
-                <p className="flex items-center gap-2 p-5 text-sm text-muted-foreground"><FileImage aria-hidden="true" />This image could not be loaded.</p>
-              ) : preview && (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img key={previewUrl} src={previewUrl} alt={(original ? "Original " : "Translated ") + preview.filename}
-                  onError={() => setImageError(previewUrl)} />
-              )}
+            <div className="review-image-area" style={{ gridTemplateColumns: original ? "1fr 1fr" : "1fr" }}>
+              {preview && (original ? ["Original", "Translation"] : ["Translation"]).map((label, i) => {
+                const url = baseUrl + (label === "Original" ? "/original/" : "/image/") + preview.position;
+                return <div key={label} className="flex h-full min-h-0 w-full min-w-0 flex-col">
+                  <span className="text-center text-xs">{label}</span>
+                  <div key={preview.position} ref={node => { panes.current[i] = node; }} className="min-h-0 flex-1 overflow-auto"
+                    onScroll={event => {
+                      const other = panes.current[1 - i];
+                      if (original && other) {
+                        other.scrollTop = event.currentTarget.scrollTop;
+                        other.scrollLeft = event.currentTarget.scrollLeft;
+                      }
+                    }}>
+                    {failedUrls.includes(url) ? <p>This image could not be loaded.</p> :
+                      <div style={{ width: zoom * 100 + "%", height: zoom * 100 + "%" }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={url} alt={label + " " + preview.filename} onError={() => setFailedUrls(urls => [...urls, url])} />
+                      </div>}
+                  </div>
+                </div>;
+              })}
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2.5 sm:px-4">
               <div className="flex gap-1.5">
@@ -280,7 +305,10 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
                 </Button>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <Button variant="outline" size="sm" onClick={() => { setOriginal(!original); setImageError(""); }}>
+                <select aria-label="Review zoom" value={zoom} onChange={event => setZoom(Number(event.target.value))}>
+                  {[1, 2, 3, 4].map(value => <option key={value} value={value}>{value * 100}%</option>)}
+                </select>
+                <Button variant="outline" size="sm" onClick={() => { setOriginal(!original); setFailedUrls([]); }}>
                   {original ? "Show translation" : "Compare original"}
                 </Button>
                 {preview?.status === "needs_review" && <>

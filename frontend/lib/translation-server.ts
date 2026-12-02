@@ -73,6 +73,7 @@ export async function backendRequest(backend: string, endpoint: string, options?
 export function publicProgress(batch: BatchProgress): BatchProgress {
   const { id, source_language, target_language, status, total, poll, counts, pause_reason, provider_pause, cancel_requested, artifacts_expired_at, queue } = batch;
   return {
+    estimated_seconds: batch.estimated_seconds,
     id, source_language, target_language, status, total, poll, counts, pause_reason, provider_pause, cancel_requested, artifacts_expired_at, queue,
   };
 }

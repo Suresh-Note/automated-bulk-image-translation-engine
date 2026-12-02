@@ -70,7 +70,7 @@ def sign_in(page, email, password):
     return attempt.value.status
 
 
-def test_member_translates_downloads_and_reopens_history(workspace):
+def test_member_translates_downloads_and_reopens_history(workspace, tmp_path):
     url, stage, browser = workspace
     page = browser.new_page(viewport={"width": 390, "height": 844}, accept_downloads=True)
     try:
@@ -113,7 +113,12 @@ def test_member_translates_downloads_and_reopens_history(workspace):
         assert "browser-ad.png" in report.text()
         assert any("needs_review" in row for row in csv.reader(StringIO(report.text())))
         page.get_by_role("button", name="Review browser-ad.png").click()
-        page.get_by_role("button", name="Approve", exact=True).click()
+        page.get_by_role("button", name="Compare original").click()
+        page.get_by_label("Review zoom").select_option("2")
+        expect(page.get_by_role("img", name="Original browser-ad.png")).to_be_visible()
+        expect(page.get_by_role("img", name="Translation browser-ad.png")).to_be_visible()
+        page.get_by_role("dialog").focus()
+        page.keyboard.press("a")
         expect(page.get_by_text("0 ready for review · 1 approved")).to_be_visible()
         with page.expect_download() as approved:
             page.get_by_role("button", name="Download approved PNGs").click()
@@ -124,6 +129,18 @@ def test_member_translates_downloads_and_reopens_history(workspace):
         page.get_by_role("button", name="Translation history").click()
         expect(page.get_by_role("dialog", name="Translation history").get_by_text("browser-ad.png")).to_be_visible()
         page.get_by_role("button", name="Close history").click()
+        folder = tmp_path / "resume"
+        folder.mkdir()
+        (folder / "previous.png").write_bytes(image.getvalue())
+        Image.new("RGB", (24, 24), "blue").save(folder / "missing.png")
+        page.get_by_label("Resume image folder").set_input_files(folder)
+        selected = page.get_by_label("Selected images")
+        expect(selected).to_contain_text("missing.png")
+        expect(selected).not_to_contain_text("previous.png")
+        expect(page.get_by_text("1 previously submitted image")).to_be_visible()
+        page.get_by_role("button", name="Clear selection").click()
+        page.reload()
+        expect(page.get_by_role("button", name="Remove translation of browser-ad.png")).to_be_visible()
         remove = page.get_by_role("button", name="Remove translation of browser-ad.png")
         page.once("dialog", lambda dialog: dialog.dismiss())
         remove.click()

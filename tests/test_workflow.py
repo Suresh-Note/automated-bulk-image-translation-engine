@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
+from starlette.datastructures import UploadFile
 
 from backend.config import Settings
 from backend.database import Database
@@ -31,7 +32,7 @@ def test_workflow_submits_and_polls_the_local_api():
     }
 
     assert workflow["active"] is False
-    assert len(nodes) == 11
+    assert settings["notification_url"] == ""
     for name, method, path in (
         ("HTTP Request", "GET", "/health"),
         ("HTTP Request1", "GET", "/inputs"),
@@ -66,7 +67,11 @@ def test_workflow_submits_and_polls_the_local_api():
     assert "timed_out" in results["status"]
     assert results["zip_url"].startswith("={{")
     assert "candidate_url" in results["image_results"]
-    assert connections["Edit Fields1"]["main"][0][0]["node"] == "Batch needs attention"
+    assert connections["Edit Fields1"]["main"][0][0]["node"] == "Notify on completion?"
+    notify, skip = connections["Notify on completion?"]["main"]
+    assert notify[0]["node"] == "Send completion notification"
+    assert skip[0]["node"] == "Batch needs attention"
+    assert connections["Continue with batch summary"]["main"][0][0]["node"] == "Batch needs attention"
     failure_check = nodes["Batch needs attention"]["parameters"]["conditions"]["conditions"][0]["leftValue"]
     assert "$json.failed > 0" in failure_check and "needs_review" in failure_check
     assert connections["Batch needs attention"]["main"][1] == []
@@ -79,6 +84,27 @@ def write_image(path: Path, color: str, image_format: str = "PNG") -> Path:
     with Image.new("RGB", (24, 18), color) as image:
         image.save(path, format=image_format)
     return path
+
+
+def test_resume_folder_skips_accepted_images_on_repeated_submission(tmp_path):
+    service = BatchService(Settings(data_dir=tmp_path / "data"))
+    service.initialize().close()
+    request = BatchRequest(target_language="en")
+
+    def upload(colors):
+        files = []
+        for color in colors:
+            stream = BytesIO()
+            Image.new("RGB", (12, 12), color).save(stream, "PNG")
+            stream.seek(0)
+            files.append(UploadFile(stream, filename=color + ".png"))
+        return service.submit_upload(files, request, "", resume=True)
+
+    first = upload(["red"])
+    assert upload(["red"]) == first
+    second = upload(["red", "blue"])
+    assert first != second
+    assert [row["filename"] for row in service.snapshot(second)["images"]] == ["blue.png"]
 
 
 @asynccontextmanager

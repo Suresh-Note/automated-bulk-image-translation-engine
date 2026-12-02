@@ -51,6 +51,12 @@ If a virtual environment copied from another computer fails to start, close the 
 
 ### Move a workspace to another PC
 
+**Windows backup and restore.** Stop the FastAPI backend, double-click `workspace_backup.cmd`, and select **Create backup**. Choose a new ZIP filename outside the workspace data folders. On the other PC, install the project, launch it once to install its dependencies, then stop the backend. Open the same backup tool, select **Restore backup**, and choose the archive and a destination. It creates a new workspace folder and offers to use it on the next launch. Copy your private sign-in settings separately and use the same Supabase project to access signed-in history.
+
+On Linux, run `python -m backend.backup create workspace.zip` in the project environment. Restore with `python -m backend.backup restore workspace.zip restored-workspace` and set `DATA_DIR` to the printed path. The destination must be a new folder. Backups contain private images, account metadata, and reviews. Store them privately.
+
+For a manual move, copy these files together.
+
 1. Stop the backend before copying a workspace. A GitHub clone gives you the application code. Recover the following private files from your project copy or backup.
 
    | Copy from the old PC | What it restores |
@@ -73,6 +79,10 @@ If a virtual environment copied from another computer fails to start, close the 
 5. Choose **Download approved PNGs** for a ZIP of reviewed results. **Download all PNGs** also includes candidates awaiting review. You can save an individual PNG or a **CSV report** and use **History** to reopen the batch.
 
 The default batch limit is 100 images with up to 128 MiB of image data per upload.
+
+**Resume a folder upload.** Set the source and target languages, choose **Resume folder**, and select the folder. The app compares image contents with your workspace history, lists earlier submissions, and selects missing images that fit the current quota and batch limits. Expired, failed, cancelled, or removed images can be submitted again. Click **Translate Images** to submit the selection in groups of ten. Each accepted group appears in History. After an interruption, select the folder again to continue. Use **Choose folder** for a single ordinary batch.
+
+**Estimate and review.** During processing, the workspace estimates remaining time from recent image completions in the same batch. A pause shows its reason. In a review dialog, choose **Compare original** to see both images. Zoom and scroll either pane to inspect the same area. Press **A** to approve, **R** to reject, or the left and right arrow keys to navigate. A saved decision advances to the next image awaiting review.
 
 ### Enable sign-in
 
@@ -131,6 +141,8 @@ The launcher starts or reuses the backend, detects the source language automatic
 The backend stores its working files under `.local/translation-state/data/` and moves earlier working files there on startup. Review status is available through the batch report.
 
 ### Run from n8n
+
+For a completion notification, set `notification_url` in **Edit Fields** to your JSON webhook receiver. The workflow makes one POST after terminal polling for each execution, including batches ready for review or finished with errors. The JSON includes `batch_id`, `status`, `ready_for_review`, `failed`, and `batch_url`. Set `workspace_url` to the frontend address your recipients can open. The link opens this batch after sign-in. Leave the URL empty to skip notifications. Review delivery errors in the n8n execution.
 
 Import the [image translation workflow](workflows/image_translation.json) to submit a batch to FastAPI and track its progress in n8n.
 

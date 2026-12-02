@@ -143,6 +143,12 @@ export async function POST(request: Request, { params }: Context) {
     const { request: api } = await authorizedBackend(backend, auth);
     if (parts.length) {
       const [id, action] = parts;
+      if (parts.length === 1 && id === "check-uploads") {
+        const response = await api("/uploads/check", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: await request.text(),
+        });
+        return Response.json(await response.json(), { headers: privateHeaders });
+      }
       if (parts.length === 3 && action === "review" && /^[a-f0-9]{32}$/.test(id) && /^\d+$/.test(parts[2])) {
         const body = await request.json().catch(() => null);
         if (!["approve", "reject"].includes(body?.decision)) throw new ApiError("Invalid review decision.", 400);
@@ -160,6 +166,7 @@ export async function POST(request: Request, { params }: Context) {
     const contentType = request.headers.get("content-type") ?? "";
     if (!request.body || !/^multipart\/form-data\s*;/i.test(contentType)) throw new ApiError("Choose image files to upload.", 400);
     const headers = new Headers({ "Content-Type": contentType });
+    if (request.headers.get("X-Resume-Folder") === "1") headers.set("X-Resume-Folder", "1");
     const length = request.headers.get("content-length");
     if (length !== null) headers.set("Content-Length", length);
     const submission = {
