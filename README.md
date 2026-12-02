@@ -188,11 +188,11 @@ $profileDir = Join-Path $PWD '.local\translate-chrome'
 & "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 "--user-data-dir=$profileDir"
 ```
 
-## Hosted pilot
+## Cloudflare frontend
 
-The Cloudflare Worker serves the frontend and calls the FastAPI service on Render. The Render Blueprint uses the native Python runtime and runs a headless Chromium startup check during the build. For an existing Render service, sync the Blueprint or update its runtime, build command, and start command in the dashboard. The free Render service has temporary storage. Use persistent storage for any workspace whose images or history must survive a restart.
+The Cloudflare Worker serves the frontend and calls a separately hosted FastAPI service. Set `BACKEND_URL` in the Worker's **Settings → Variables and Secrets** as a secret containing the HTTPS origin of your FastAPI service. The backend host needs Playwright and persistent storage for the SQLite database and workspace files. [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
 
-Set the public frontend URL as `APP_ORIGIN` and add its `/api/auth/callback` URL to Supabase. Keep the Supabase secret key in the Render service settings if you use account administration. The Worker needs the backend URL, Supabase URL, and publishable key.
+Set the public frontend URL as `APP_ORIGIN` and add its `/api/auth/callback` URL to Supabase. Configure the Supabase URL and publishable key on both services. Keep the Supabase secret key in the backend settings if you use account administration.
 
 ## Test
 

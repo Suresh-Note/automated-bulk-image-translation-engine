@@ -6,10 +6,10 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "automated-bulk-image-translation-engine" }],
+  "secrets": { "required": ["BACKEND_URL"] },
   "vars": {
     "AUTH_MODE": "supabase",
     "APP_ORIGIN": "https://automated-bulk-image-translation-engine.ksrsuresh123.workers.dev",
-    "BACKEND_URL": "https://image-text-translate-api.onrender.com",
     "SUPABASE_URL": "https://detvdynsnyxunoihhpxe.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_xaNJDPzmJXRLERoqaumaMA_7z-imK55"
   }

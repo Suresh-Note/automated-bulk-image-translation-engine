@@ -46,9 +46,6 @@ jobs:
         run: python -m playwright install --with-deps firefox
       - run: python -m playwright install firefox
         if: runner.os == 'Windows'
-      - name: Verify the native Render browser build
-        if: runner.os == 'Linux'
-        run: bash deploy/render/build.sh
       - run: npm --prefix frontend ci
       - run: npm --prefix frontend run lint
       - run: npm --prefix frontend run test

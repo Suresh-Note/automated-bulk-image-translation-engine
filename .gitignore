@@ -1,7 +1,6 @@
 /.venv/
 /.env
 /.local/
-/.render-libs/
 __pycache__/
 *.py[cod]
 .pytest_cache/
