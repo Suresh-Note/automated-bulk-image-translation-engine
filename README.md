@@ -2,8 +2,6 @@
 
 Translate the text in a folder of images, review each result alongside the original, and download the approved translations as PNGs.
 
-🚀 **[Open workspace preview →](https://automated-bulk-image-translation-engine.ksrsuresh123.workers.dev)**
-
 ![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
 ![FastAPI backend](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white)
@@ -95,7 +93,6 @@ Optional settings in the same file
 | --- | --- |
 | `AUTH_GOOGLE_ENABLED=true` | Google sign-in after enabling Google in Supabase and configuring its OAuth client |
 | `AUTH_REQUIRE_MFA=true` | An authenticator app code before every signed-in session can access the workspace |
-| `AUTH_TURNSTILE_SITE_KEY=...` | A Turnstile challenge after enabling CAPTCHA in Supabase and adding the matching secret there |
 
 Supabase handles accounts, rate limits, and verification emails. For shared deployments, set `APP_ORIGIN` to the HTTPS frontend origin and allow its callback in Supabase. Configure custom SMTP to deliver confirmation and reset emails to users outside your Supabase project team. The backend host stores the images and reports, and SQLite records the owner of each batch. [Supabase SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)
 
@@ -115,7 +112,7 @@ To let users create their own Member accounts, leave `AUTH_SELF_REGISTRATION=tru
 
 The SQLite queue gives each workspace one image per turn. The worker takes the next eligible image from the workspace that has waited longest since its last turn. Administrators can prioritize batches within a workspace. A higher priority also breaks ties for workspaces that have never had a turn. Queue positions show the current waiting order and can change as turns complete. Members can see their own position and progress, while the Admin Dashboard shows the central queue. Members can cancel a batch after its current image and retry failed or cancelled images while the originals are retained. Manual retries reuse the existing quota allocation. Cleanup removes expired private files and leaves the batch record and CSV report available.
 
-When Next.js and FastAPI run on the same server, publish Next.js over HTTPS and keep FastAPI and optional n8n on loopback. For a separately hosted frontend, follow the cloud deployment instructions below.
+When Next.js and FastAPI run on the same server, publish Next.js over HTTPS and keep FastAPI and optional n8n on loopback. See the deployment steps below for the production start commands.
 
 ### Run an input-folder batch from PowerShell
 
@@ -228,7 +225,7 @@ $profileDir = Join-Path $PWD '.local\translate-chrome'
 
 ## Deploy to the cloud
 
-The repository includes a Cloudflare Worker configuration for the Next.js frontend. The translation worker runs with FastAPI on a separate, always-on host that can launch Firefox and retain files across restarts.
+Run Next.js and FastAPI on an always-on Linux host with Node.js 24, Python 3.13, and persistent storage for images and SQLite.
 
 1. **Prepare the backend.** On a supported Linux host with Python 3.13, run these commands from the project root. The Playwright system dependency installer needs permission to install OS packages.
 
@@ -239,18 +236,19 @@ The repository includes a Cloudflare Worker configuration for the Next.js fronte
    ```
 
 2. **Set backend storage and configuration.** For example, mount a persistent disk at `/persist`, give the backend user write access, and set `DATA_DIR=/persist/data`. This keeps both images and the sibling `/persist/.local/translation-state/data/` on the disk. Set `TRANSLATION_HEADLESS=true`, `TRANSLATION_BROWSER=firefox`, `AUTH_MODE=supabase`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY` in the backend environment. For account administration, add `AUTH_ADMIN_USER_ID` and `SUPABASE_SECRET_KEY` on the backend.
-3. **Start one backend process.** On a host with an HTTPS reverse proxy on the same machine, use the command below as the service start command. Route the backend HTTPS origin to port 8000. On a managed host, use the bind address and port required by its router. Verify that the backend's `/health` endpoint responds before connecting the frontend.
+3. **Start one backend process.** On a host with an HTTPS reverse proxy on the same machine, use the command below as the service start command. Check `http://127.0.0.1:8000/health` on the host before starting the frontend.
 
    ```bash
    .venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 1
    ```
 
-4. **Connect the frontend and sign-in.** In [frontend/wrangler.jsonc](frontend/wrangler.jsonc), review the Worker name and set `APP_ORIGIN` to your public frontend HTTPS origin. Set the same Supabase URL and publishable key used by the backend. In Supabase Auth, set the Site URL to that frontend origin and allow its exact `/api/auth/callback` URL. In the Worker's **Settings → Variables and Secrets**, set the required `BACKEND_URL` secret to the backend HTTPS origin, such as `https://api.example.com`. [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
-5. **Publish and verify.** From a checkout authenticated to your Cloudflare account, run the commands below. Open `/api/health` on the frontend and check for `{"status":"ok"}`. Then sign in, submit one image, approve it, and download the PNG to verify the full path through the browser worker and storage.
+4. **Configure sign-in.** Set `APP_ORIGIN` in the project-root `.env` to the public HTTPS address of the frontend. Configure the same Supabase URL and publishable key for both services. In Supabase Auth, set the Site URL to the frontend origin and allow its exact `/api/auth/callback` URL.
+5. **Start the frontend.** From the project root, run the commands below. Configure the HTTPS reverse proxy to forward requests to `127.0.0.1:3000`. Check `/api/health` on the frontend, then sign in and translate one image to verify the workflow.
 
    ```sh
    npm --prefix frontend ci
-   npm --prefix frontend run deploy:worker
+   npm --prefix frontend run build
+   npm --prefix frontend run start
    ```
 
 ## Test

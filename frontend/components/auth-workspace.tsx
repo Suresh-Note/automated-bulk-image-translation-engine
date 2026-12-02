@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import Script from "next/script";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { AdminDashboard } from "@/components/admin-dashboard";
 import { Eye, EyeOff, Languages, LoaderCircle, LockKeyhole, Mail } from "lucide-react";
@@ -22,25 +21,6 @@ const linkErrors: Record<string, string> = {
   "registration-denied": "This account could not join the workspace. Contact your administrator.",
   "registration-unavailable": "Your email is confirmed. Sign in to finish joining the workspace.",
 };
-
-type Turnstile = {
-  render: (target: HTMLElement, options: {
-    sitekey: string; callback: (token: string) => void; "expired-callback": () => void; theme: "auto";
-  }) => string;
-  remove: (id: string) => void;
-};
-
-function Captcha({ siteKey, onToken }: { siteKey: string; onToken: (token: string) => void }) {
-  const target = useRef<HTMLDivElement>(null);
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    const widget = (window as Window & { turnstile?: Turnstile }).turnstile;
-    if (!ready || !widget || !target.current) return;
-    const id = widget.render(target.current, { sitekey: siteKey, callback: onToken, "expired-callback": () => onToken(""), theme: "auto" });
-    return () => widget.remove(id);
-  }, [ready, siteKey, onToken]);
-  return <><Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" onReady={() => setReady(true)} /><div ref={target} /></>;
-}
 
 function passwordField(mode: "sign-in" | "sign-up" | "reset", visible: boolean, toggle: () => void) {
   return (
@@ -79,8 +59,6 @@ export function AuthWorkspace({ adminOnly = false }: { adminOnly?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [captchaToken, setCaptchaToken] = useState("");
-  const [captchaAttempt, setCaptchaAttempt] = useState(0);
   const [enrollment, setEnrollment] = useState<{ factorId: string; secret: string } | null>(null);
 
   const refreshSession = useCallback(async () => {
@@ -109,7 +87,6 @@ export function AuthWorkspace({ adminOnly = false }: { adminOnly?: boolean }) {
     setVisible(false);
     setError("");
     setNotice("");
-    setCaptchaToken("");
   }
 
   async function act(action: string, fields: AuthFields = {}) {
@@ -137,8 +114,6 @@ export function AuthWorkspace({ adminOnly = false }: { adminOnly?: boolean }) {
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not complete the request.");
     } finally {
-      setCaptchaToken("");
-      setCaptchaAttempt((attempt) => attempt + 1);
       setBusy(false);
     }
   }
@@ -194,7 +169,7 @@ export function AuthWorkspace({ adminOnly = false }: { adminOnly?: boolean }) {
                 <div className="flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">OR</div>
               </div>
             )}
-            <form key={mode} className="space-y-4" onSubmit={(event) => submit(event, mode, { captchaToken })}>
+            <form key={mode} className="space-y-4" onSubmit={(event) => submit(event, mode)}>
               <div className="grid gap-2">
                 <label className="text-sm font-medium" htmlFor="auth-email">Email address</label>
                 <div className="relative">
@@ -208,8 +183,7 @@ export function AuthWorkspace({ adminOnly = false }: { adminOnly?: boolean }) {
                 <button type="button" className="brand-icon text-sm hover:underline" onClick={() => changeMode("resend")}>Resend confirmation</button>
                 <button type="button" className="brand-icon text-sm hover:underline" onClick={() => changeMode("forgot")}>Forgot password?</button>
               </div>}
-              {session?.captchaSiteKey && <Captcha key={captchaAttempt} siteKey={session.captchaSiteKey} onToken={setCaptchaToken} />}
-              <Button className="translate-button h-11 w-full" disabled={busy || Boolean(session?.captchaSiteKey && !captchaToken)} type="submit">
+              <Button className="translate-button h-11 w-full" disabled={busy} type="submit">
                 {busy && <LoaderCircle className="animate-spin" aria-hidden="true" />}
                 {mode === "sign-up" ? "Create account" : mode === "forgot" ? "Send reset link"
                   : mode === "resend" ? "Send confirmation link" : "Sign in"}

@@ -4,7 +4,6 @@ export type WorkspaceSession = {
   message?: string;
   google?: boolean;
   selfRegistration?: boolean;
-  captchaSiteKey?: string;
   email?: string;
   factorId?: string;
 };

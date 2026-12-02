@@ -32,7 +32,7 @@ export async function authSettings() {
   return {
     mode, origin: origin.origin, secure: origin.protocol === "https:",
     configured, url: providerUrl?.origin ?? "", key: key ?? "", requireMfa, selfRegistration,
-    google: read("AUTH_GOOGLE_ENABLED") === "true", captchaSiteKey: read("AUTH_TURNSTILE_SITE_KEY") ?? "",
+    google: read("AUTH_GOOGLE_ENABLED") === "true",
   };
 }
 

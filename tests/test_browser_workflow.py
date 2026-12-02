@@ -32,7 +32,7 @@ def workspace():
             frontend_port = listener.getsockname()[1]
         url = f"http://127.0.0.1:{frontend_port}"
         env = dict(os.environ, APP_ORIGIN=url, AUTH_MODE="supabase", AUTH_SELF_REGISTRATION="false",
-                   AUTH_REQUIRE_MFA="false", AUTH_GOOGLE_ENABLED="false", AUTH_TURNSTILE_SITE_KEY="",
+                   AUTH_REQUIRE_MFA="false", AUTH_GOOGLE_ENABLED="false",
                    SUPABASE_URL=stage["auth"], SUPABASE_PUBLISHABLE_KEY="sb_publishable_staging",
                    SUPABASE_SECRET_KEY="", NODE_EXTRA_CA_CERTS=stage["certificate"], DATA_DIR=stage["data_dir"],
                    BACKEND_URL=stage["backend"])

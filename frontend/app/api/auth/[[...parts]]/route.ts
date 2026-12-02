@@ -24,8 +24,7 @@ async function clearSession() {
 }
 
 function signedOut(settings: AuthSettings) {
-  return json({ state: "signed-out", google: settings.google, selfRegistration: settings.selfRegistration,
-    captchaSiteKey: settings.captchaSiteKey } satisfies WorkspaceSession);
+  return json({ state: "signed-out", google: settings.google, selfRegistration: settings.selfRegistration } satisfies WorkspaceSession);
 }
 
 async function enterWorkspace(settings: AuthSettings, token: string) {
@@ -153,15 +152,13 @@ export async function POST(request: Request, { params }: Context) {
     if (action === "sign-up" || action === "sign-in" || action === "forgot" || action === "resend") {
       const email = text("email").trim();
       const password = text("password");
-      const captchaToken = text("captchaToken") || undefined;
       if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ detail: "Enter a valid email address." }, 422);
-      if (settings.captchaSiteKey && !captchaToken) return json({ detail: "Complete the verification challenge." }, 422);
       if ((action === "sign-in" || action === "sign-up") &&
           (!password || password.length > 128 || (action === "sign-up" && password.length < 12))) {
         return json({ detail: action === "sign-up" ? "Choose a password with at least 12 characters." : "Enter your password." }, 422);
       }
       if (action === "sign-in") {
-        const { data, error } = await client.auth.signInWithPassword({ email, password, options: { captchaToken } });
+        const { data, error } = await client.auth.signInWithPassword({ email, password });
         if (error) return json({ detail: "Sign-in failed. Check your details and confirm your email." }, error.status === 429 ? 429 : 401);
         if (data.session && !settings.requireMfa) {
           try {
@@ -174,10 +171,10 @@ export async function POST(request: Request, { params }: Context) {
         return json({});
       }
       const { data, error } = action === "sign-up"
-        ? await client.auth.signUp({ email, password, options: { emailRedirectTo: callback, captchaToken } })
+        ? await client.auth.signUp({ email, password, options: { emailRedirectTo: callback } })
         : action === "resend"
-          ? await client.auth.resend({ type: "signup", email, options: { emailRedirectTo: callback, captchaToken } })
-          : await client.auth.resetPasswordForEmail(email, { redirectTo: callback, captchaToken });
+          ? await client.auth.resend({ type: "signup", email, options: { emailRedirectTo: callback } })
+          : await client.auth.resetPasswordForEmail(email, { redirectTo: callback });
       if (action === "sign-up" && data && "session" in data && data.session) {
         await clearSession();
         return json({ detail: "Enable Confirm Email in Supabase before accepting registrations." }, 503);
@@ -185,7 +182,6 @@ export async function POST(request: Request, { params }: Context) {
       if (!error) pendingVerifier?.forEach((write) => write());
       if (error?.code === "signup_disabled") return json({ detail: "Registration is disabled in this Supabase project. Contact your administrator." }, 403);
       if (error?.status === 429) return json({ detail: "Too many requests. Try again later." }, 429);
-      if (error?.code === "captcha_failed") return json({ detail: "Complete the verification challenge again." }, 422);
       if (error?.code === "weak_password") return json({ detail: "Choose a stronger password." }, 422);
       if (error?.code === "email_address_not_authorized") return json({ detail: "Supabase email delivery is limited to project team members. Ask the project owner to configure email delivery." }, 403);
       if (error?.status && error.status >= 500) return json({ detail: "Email sign-in is temporarily unavailable." }, 503);
