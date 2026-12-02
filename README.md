@@ -1,10 +1,19 @@
-# Image Text Translate
+# Automated Bulk Image Translation Engine
 
-Translate text inside JPG, JPEG, PNG, and WebP images. Next.js provides the workspace, FastAPI queues the jobs, Playwright runs Google Translate in a browser, and SQLite records progress, reviews, and history. You can submit jobs through the workspace, a Windows input-folder command, the API, or the optional n8n workflow.
+Image Text Translate turns a folder of JPG, JPEG, PNG, or WebP images into translated images you can review and download. Choose a target language in the Next.js workspace. FastAPI queues the batch, a Playwright browser sends each image to Google Translate, and SQLite saves progress so you can return to the batch later.
+
+[Start on Windows](#start-on-windows) · [Move a workspace to another PC](#move-a-workspace-to-another-pc) · [Run a batch](#run-a-batch) · [Deploy to the cloud](#deploy-to-the-cloud) · [Run tests](#test)
 
 ## Start on Windows
 
-Install Python 3.13 with the Windows Python launcher and Node.js 24 with npm. The following commands use the existing project-root `.env` or create one for a fresh, single-user workspace.
+Install Python 3.13 with the Windows Python launcher and Node.js 24 with npm. If you already have a copy of the project, open PowerShell in the folder containing `translate_images.cmd`. To start from GitHub on a new PC, run these commands first.
+
+```powershell
+git clone https://github.com/Suresh-Note/automated-bulk-image-translation-engine.git
+cd automated-bulk-image-translation-engine
+```
+
+Run the block below from the project folder. It keeps your existing `.env` and creates one with local single-user settings on a fresh checkout.
 
 ```powershell
 if (-not (Test-Path -LiteralPath .env)) {
@@ -30,9 +39,18 @@ npm.cmd --prefix frontend run dev
 
 If a virtual environment copied from another computer fails to start, close the services, rename `.venv`, and run the launcher again. It creates a fresh environment in this folder. If a background instance is already listening, stop the old process before restarting it. The backend exposes [health status](http://127.0.0.1:8000/health) and [interactive API docs](http://127.0.0.1:8000/docs).
 
-### Restore a copied workspace
+### Move a workspace to another PC
 
-Keep the project-root `.env`, `data/`, and `.local/translation-state/` together. If `DATA_DIR` points outside this checkout, update it to an existing restored folder. The matching state directory lives under `.local/translation-state/<data folder name>/` alongside that data folder. Restore the SQLite state and its corresponding image folders together with the backend stopped. A copied output folder by itself does not restore batch history. For signed-in history, use the same Supabase project and account. If Windows reports missing paths while copying inputs or saving results, use a shorter parent path for the project or `DATA_DIR`.
+1. Stop the backend before copying a workspace. A GitHub clone gives you the application code. Recover the following private files from your project copy or backup.
+
+   | Copy from the old PC | What it restores |
+   | --- | --- |
+   | Project-root `.env` | Your settings and credentials |
+   | `data/` | Local input images and approved outputs |
+   | `.local/translation-state/data/` | SQLite history, private inputs, review candidates, and reports |
+
+2. Restore these paths on the new PC before starting the launcher. If you customized `DATA_DIR`, copy that directory and its sibling `.local/translation-state/<data folder name>/`. Update `DATA_DIR` in `.env` to point to the restored data directory. For signed-in history, use the same Supabase project and account.
+3. Run `.\translate_images.cmd`, open **History**, and check an existing batch and one of its images. On a fresh workspace, submit a single image to check the full workflow.
 
 ## Run a batch
 
@@ -41,8 +59,10 @@ Keep the project-root `.env`, `data/`, and `.local/translation-state/` together.
 1. Open the workspace. Sign in if your `.env` uses Supabase.
 2. Add images or a folder using the picker, drag and drop, or paste from the clipboard. Select the source language or use automatic detection, then choose the target language.
 3. Submit the batch. FastAPI snapshots the originals, queues the images and processes one at a time. The worker uploads each image to Google Translate, downloads the candidate, and checks that the image matches the translated preview.
-4. Compare each candidate with the original. Approve or reject it, or mark the original as already in the target language when applicable.
-5. Download individual PNGs, a ZIP, or the CSV report. Use **History** to reopen a batch. A paused batch shows the reason and can be resumed from the workspace.
+4. Compare each candidate with the original and check the language and layout. Choose **Approve** or **Reject**. If a batch pauses, read the reason before resuming it.
+5. Choose **Download approved PNGs** for a ZIP of reviewed results. **Download all PNGs** also includes candidates awaiting review. You can save an individual PNG or a **CSV report** and use **History** to reopen the batch.
+
+The default batch limit is 100 images with up to 128 MiB of image data per upload.
 
 ### Enable sign-in
 
@@ -65,7 +85,7 @@ Optional settings in the same file
 | `AUTH_REQUIRE_MFA=true` | An authenticator app code before every signed-in session can access the workspace |
 | `AUTH_TURNSTILE_SITE_KEY=...` | A Turnstile challenge after enabling CAPTCHA in Supabase and adding the matching secret there |
 
-Supabase controls rate limits, signup availability, and verification emails. Configure [custom SMTP in Supabase](https://supabase.com/docs/guides/auth/auth-smtp) to deliver confirmation and reset emails to users outside your Supabase project team. For a shared deployment, use an HTTPS `APP_ORIGIN`, allowlist its callback, and keep the FastAPI service and workspace folders private to the host. Supabase Auth stores accounts only. Images and reports stay on the machine running Image Translate, and SQLite records the owner of each batch.
+Supabase handles accounts, rate limits, and verification emails. For shared deployments, set `APP_ORIGIN` to the HTTPS frontend origin and allow its callback in Supabase. Configure custom SMTP to deliver confirmation and reset emails to users outside your Supabase project team. The backend host stores the images and reports, and SQLite records the owner of each batch. [Supabase SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)
 
 Secure mode is the default. Existing batches remain in the legacy local workspace. `AUTH_MODE=local` is available for single-user use on loopback and for the existing terminal batch command. In secure mode, direct API callers such as n8n must supply an `Authorization: Bearer <access token>` header with a valid user token.
 
@@ -83,7 +103,7 @@ To let users create their own Member accounts, leave `AUTH_SELF_REGISTRATION=tru
 
 The SQLite queue gives each workspace one image per turn. The worker takes the next eligible image from the workspace that has waited longest since its last turn. Administrators can prioritize batches within a workspace. A higher priority also breaks ties for workspaces that have never had a turn. Queue positions show the current waiting order and can change as turns complete. Members can see their own position and progress, while the Admin Dashboard shows the central queue. Members can cancel a batch after its current image and retry failed or cancelled images while the originals are retained. Manual retries reuse the existing quota allocation. Cleanup removes expired private files and leaves the batch record and CSV report available.
 
-For shared hosting, publish the Next.js app over HTTPS and keep FastAPI and n8n bound to loopback. Route public traffic only to the frontend.
+When Next.js and FastAPI run on the same server, publish Next.js over HTTPS and keep FastAPI and optional n8n on loopback. For a separately hosted frontend, follow the cloud deployment instructions below.
 
 ### Run an input-folder batch from PowerShell
 
@@ -139,7 +159,7 @@ $image.review
 Invoke-RestMethod -Method Post -Uri $image.review.submit -ContentType 'application/json' -Body '{"decision":"approve"}'
 ```
 
-Use `reject` if the review fails. If the report shows `UNCHANGED_OUTPUT`, inspect the original and use `already_target` only when the required text was already in the selected language. A completed batch with some failed images reports `completed_with_errors`. A batch with failures and no approved or reused image reports `failed`. The ZIP contains only approved images and approved reuses.
+Use `reject` if the review fails. If the report shows `UNCHANGED_OUTPUT`, inspect the original and use `already_target` only when the required text was already in the selected language. A completed batch with some failed images reports `completed_with_errors`. A batch with failures and no approved or reused image reports `failed`.
 
 | Method and path | What it does |
 | --- | --- |
@@ -151,14 +171,18 @@ Use `reject` if the review fails. If the report shows `UNCHANGED_OUTPUT`, inspec
 | GET /batches/{id}/progress | Shows current counts, queue position, and pause state |
 | POST /batches/{id}/pause | Pauses the batch |
 | POST /batches/{id}/resume | Resumes the batch |
+| POST /batches/{id}/cancel | Cancels pending work after the current image |
+| POST /batches/{id}/retry | Requeues eligible failed or cancelled images |
 | GET /batches/{id}/images/{position}/original | Opens the recorded original for comparison |
 | GET /batches/{id}/images/{position}/candidate | Opens the image awaiting review |
+| GET /batches/{id}/images/{position}/result | Downloads an approved image |
 | POST /batches/{id}/images/{position}/review | Records a visual approval, rejection, or already-target confirmation |
 | GET /batches/{id}/report/json | Returns a progress or final JSON report |
 | GET /batches/{id}/report/csv | Returns a progress or final CSV report |
-| GET /batches/{id}/zip | Downloads the completed batch's translated images |
+| GET /batches/{id}/zip | Downloads approved images in their saved formats after the batch finishes |
+| GET /batches/{id}/png-zip | Downloads available translations as PNGs. Add `?approved_only=true` for approved results |
 
-Approved images go to `data/output/<batch ID>/<image position>/`. The backend stores review candidates, failed inputs, reports, approved ZIPs and debug logs under `.local/translation-state/data/`. Original input files stay in `data/input/`.
+With the default storage settings, local batches save approved images in `data/output/<batch ID>/<image position>/`. Signed-in batches add the owner's ID between `output/` and the batch ID. The backend stores candidates, failed inputs, reports, ZIPs, and logs under `.local/translation-state/data/`. Local inputs stay in `data/input/`, and signed-in uploads use a per-user input directory under the state folder.
 
 ## Configuration
 
@@ -188,11 +212,32 @@ $profileDir = Join-Path $PWD '.local\translate-chrome'
 & "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 "--user-data-dir=$profileDir"
 ```
 
-## Cloudflare frontend
+## Deploy to the cloud
 
-The Cloudflare Worker serves the frontend and calls a separately hosted FastAPI service. Set `BACKEND_URL` in the Worker's **Settings → Variables and Secrets** as a secret containing the HTTPS origin of your FastAPI service. The backend host needs Playwright and persistent storage for the SQLite database and workspace files. [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+The repository includes a Cloudflare Worker configuration for the Next.js frontend. The translation worker runs with FastAPI on a separate, always-on host that can launch Firefox and retain files across restarts.
 
-Set the public frontend URL as `APP_ORIGIN` and add its `/api/auth/callback` URL to Supabase. Configure the Supabase URL and publishable key on both services. Keep the Supabase secret key in the backend settings if you use account administration.
+1. **Prepare the backend.** On a supported Linux host with Python 3.13, run these commands from the project root. The Playwright system dependency installer needs permission to install OS packages.
+
+   ```bash
+   python3.13 -m venv .venv
+   .venv/bin/python -m pip install -r requirements.txt
+   .venv/bin/python -m playwright install --with-deps firefox
+   ```
+
+2. **Set backend storage and configuration.** For example, mount a persistent disk at `/persist`, give the backend user write access, and set `DATA_DIR=/persist/data`. This keeps both images and the sibling `/persist/.local/translation-state/data/` on the disk. Set `TRANSLATION_HEADLESS=true`, `TRANSLATION_BROWSER=firefox`, `AUTH_MODE=supabase`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY` in the backend environment. For account administration, add `AUTH_ADMIN_USER_ID` and `SUPABASE_SECRET_KEY` on the backend.
+3. **Start one backend process.** On a host with an HTTPS reverse proxy on the same machine, use the command below as the service start command. Route the backend HTTPS origin to port 8000. On a managed host, use the bind address and port required by its router. Verify that the backend's `/health` endpoint responds before connecting the frontend.
+
+   ```bash
+   .venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --workers 1
+   ```
+
+4. **Connect the frontend and sign-in.** In [frontend/wrangler.jsonc](frontend/wrangler.jsonc), review the Worker name and set `APP_ORIGIN` to your public frontend HTTPS origin. Set the same Supabase URL and publishable key used by the backend. In Supabase Auth, set the Site URL to that frontend origin and allow its exact `/api/auth/callback` URL. In the Worker's **Settings → Variables and Secrets**, set the required `BACKEND_URL` secret to the backend HTTPS origin, such as `https://api.example.com`. [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+5. **Publish and verify.** From a checkout authenticated to your Cloudflare account, run the commands below. Open `/api/health` on the frontend and check for `{"status":"ok"}`. Then sign in, submit one image, approve it, and download the PNG to verify the full path through the browser worker and storage.
+
+   ```sh
+   npm --prefix frontend ci
+   npm --prefix frontend run deploy:worker
+   ```
 
 ## Test
 
