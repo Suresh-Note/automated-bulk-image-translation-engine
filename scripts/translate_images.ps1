@@ -25,84 +25,20 @@ try {
     Write-Host "   IMAGE TEXT TRANSLATE -- AUTO RUNNER" -ForegroundColor Yellow
     Write-Host "============================================" -ForegroundColor Yellow
 
-    # ---- Read settings ----
+    Write-Step "Starting the backend"
     $python = Join-Path $projectRoot '.venv\Scripts\python.exe'
-    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
-        throw "Virtual environment not found. Run:  py -3.13 -m venv .venv  then  .\.venv\Scripts\python.exe -m pip install -r requirements.txt"
-    }
-
-    $configJson = & $python -B -c 'import json; from backend.config import SETTINGS; print(json.dumps(dict(port=SETTINGS.backend_port, data_dir=str(SETTINGS.data_dir), chrome_cdp=int(SETTINGS.chrome_cdp))))'
+    & (Join-Path $PSScriptRoot 'start_backend.ps1') -Background -RequireLocal
+    if ($LASTEXITCODE -ne 0) { throw "Backend failed to start. Check .local\ logs for details." }
+    $configJson = & $python -B -c 'import json; from backend.config import SETTINGS; print(json.dumps(dict(port=SETTINGS.backend_port, data_dir=str(SETTINGS.data_dir), target=SETTINGS.default_target)))'
     if ($LASTEXITCODE -ne 0) { throw 'Could not read backend settings from config.py.' }
     $config = $configJson | ConvertFrom-Json
     $api = "http://127.0.0.1:$($config.port)"
     $inputFolder   = Join-Path $config.data_dir 'input'
     $resultsFolder = Join-Path $config.data_dir 'translated_png'
 
-    # ==================================================
-    # STEP 1 -- Start Chrome (only when CDP mode is on)
-    # ==================================================
-    Write-Step "STEP 1 -- Browser"
-    if ($config.chrome_cdp -eq 1) {
-        $debugUrl    = 'http://127.0.0.1:9222/json/version'
-        $chromeReady = $false
-        try {
-            $info = Invoke-RestMethod -Uri $debugUrl -TimeoutSec 2 -ErrorAction Stop
-            if ($info.webSocketDebuggerUrl) { $chromeReady = $true }
-        } catch { }
-
-        if ($chromeReady) {
-            Write-OK "Chrome is already running on port 9222."
-        } else {
-            Write-Info "Launching Chrome with remote debugging on port 9222..."
-            $profileDir = Join-Path $projectRoot '.local\translate-chrome'
-            $chromePath = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
-            if (-not (Test-Path $chromePath)) {
-                $chromePath = "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
-            }
-            if (-not (Test-Path $chromePath)) {
-                throw "Chrome not found. Install Google Chrome or set TRANSLATION_CHROME_CDP=false in .env to use Firefox."
-            }
-            $chromeArgs = @(
-                '--remote-debugging-address=127.0.0.1',
-                '--remote-debugging-port=9222',
-                "--user-data-dir=`"$profileDir`"",
-                '--no-first-run',
-                '--no-default-browser-check',
-                '--start-maximized',
-                'about:blank'
-            )
-            Start-Process -FilePath $chromePath -ArgumentList $chromeArgs -ErrorAction Stop
-
-            Write-Info "Waiting for Chrome to be ready..."
-            $deadline = [datetime]::UtcNow.AddSeconds(20)
-            while ([datetime]::UtcNow -lt $deadline) {
-                try {
-                    $info = Invoke-RestMethod -Uri $debugUrl -TimeoutSec 1 -ErrorAction Stop
-                    if ($info.webSocketDebuggerUrl) { $chromeReady = $true; break }
-                } catch { }
-                Start-Sleep -Milliseconds 500
-            }
-            if (-not $chromeReady) {
-                throw "Chrome did not become ready within 20 seconds. Check Chrome installation."
-            }
-            Write-OK "Chrome is ready."
-        }
-    } else {
-        Write-OK "Using Firefox (Playwright). No Chrome needed."
-    }
-
-    # ==================================================
-    # STEP 2 -- Start the backend (auto, in background)
-    # ==================================================
-    Write-Step "STEP 2 -- Backend API"
-    & (Join-Path $PSScriptRoot 'start_backend.ps1') -Background
-    if ($LASTEXITCODE -ne 0) { throw "Backend failed to start. Check .local\ logs for details." }
     Write-OK "Backend is running at $api"
 
-    # ==================================================
-    # STEP 3 -- Scan input folder
-    # ==================================================
-    Write-Step "STEP 3 -- Scanning input folder"
+    Write-Step "Scanning input folder"
     $inputs = Invoke-RestMethod -Uri "$api/inputs" -TimeoutSec 15
     $files  = @($inputs.files)
 
@@ -118,20 +54,14 @@ try {
     }
     Write-OK "Found $($files.Count) image(s) ready for translation."
 
-    # ==================================================
-    # STEP 4 -- Submit batch for translation
-    # ==================================================
-    Write-Step "STEP 4 -- Submitting translation batch"
-    $body  = @{ files = $files; source_language = 'auto'; target_language = 'en' } | ConvertTo-Json -Compress
+    Write-Step "Submitting translation batch"
+    $body = @{ files = $files; source_language = 'auto'; target_language = $config.target } | ConvertTo-Json -Compress
     $batch = Invoke-RestMethod -Method Post -Uri "$api/batches" -ContentType 'application/json; charset=utf-8' -Body $body -TimeoutSec 120
     $batchUrl = "$api/batches/$($batch.id)"
     Write-OK "Batch ID: $($batch.id)"
     Write-Info "Track progress: $batchUrl"
 
-    # ==================================================
-    # STEP 5 -- Poll until all images are processed
-    # ==================================================
-    Write-Step "STEP 5 -- Translating images (this may take a while...)"
+    Write-Step "Translating images"
     $lastProgress = ''
     while ($true) {
         $counts   = $batch.counts
@@ -147,10 +77,7 @@ try {
     }
     Write-Info "Batch status: $($batch.status)"
 
-    # ==================================================
-    # STEP 6 -- Export PNG copies and open results folder
-    # ==================================================
-    Write-Step "STEP 6 -- Exporting translated PNGs"
+    Write-Step "Exporting translated PNGs"
     $pngCount = & $python -B -m backend.export_png $batch.id
     if ($LASTEXITCODE -ne 0) { throw "PNG export failed for batch $($batch.id). See the error above." }
     Write-OK "Exported $pngCount PNG(s) to: $resultsFolder"

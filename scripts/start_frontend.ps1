@@ -1,3 +1,4 @@
+param([switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -110,6 +111,11 @@ try {
 } finally {
     if ($ownsStartup) { $startup.ReleaseMutex() }
     $startup.Dispose()
+}
+
+if ($NoBrowser) {
+    Write-Output "Image Translate is ready at $url"
+    return
 }
 
 Write-Output "Opening Image Translate at $url"

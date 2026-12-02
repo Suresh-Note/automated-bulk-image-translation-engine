@@ -1,18 +1,21 @@
-param([switch]$Background)
+param([switch]$Background, [switch]$RequireLocal)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-function Test-TranslationBackend([string]$BackendUrl) {
+function Test-TranslationBackend([string]$BackendUrl, [string]$ApiVersion) {
     try {
         $api = Invoke-RestMethod -Uri "$BackendUrl/openapi.json" -TimeoutSec 2 -ErrorAction Stop
     } catch {
         return $false
     }
-    if ($api.info.title -eq 'Image Text Translate' -and $api.info.version -ne '0.4.3') {
+    if ($api.info.title -ne 'Image Text Translate') {
+        throw "Another API is using $BackendUrl. Stop it or change BACKEND_PORT in .env."
+    }
+    if ($api.info.version -ne $ApiVersion) {
         throw "An older Image Text Translate backend is running at $BackendUrl. Close that backend and launch again."
     }
-    return $api.info.title -eq 'Image Text Translate' -and [bool]$api.paths.'/session'.get
+    return [bool]$api.paths.'/session'.get
 }
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -35,34 +38,56 @@ try {
 try:
     import cryptography
     import python_multipart
-    from backend.main import SETTINGS
+    from pathlib import Path
+    from playwright.sync_api import sync_playwright
+    from backend.main import API_VERSION, SETTINGS
 except ImportError:
     raise SystemExit(10)
 print(SETTINGS.backend_port)
 print(int(SETTINGS.chrome_cdp))
+print(API_VERSION)
+print(SETTINGS.auth_mode)
+print(SETTINGS.browser_engine)
+if not SETTINGS.chrome_cdp:
+    with sync_playwright() as playwright:
+        browser = getattr(playwright, SETTINGS.browser_engine)
+        print(int(Path(browser.executable_path).is_file()))
 '@
-    $backendPort, $chromeCdp = & $python -B -c $probe
+    $backendPort, $chromeCdp, $apiVersion, $authMode, $browserEngine, $browserInstalled = & $python -B -c $probe
     if ($LASTEXITCODE -eq 10) {
         Write-Host 'Installing missing project Python dependencies...'
         & $python -m pip install --disable-pip-version-check --retries 2 -r (Join-Path $projectRoot 'requirements.txt')
         if ($LASTEXITCODE -ne 0) { throw 'Could not install the Python dependencies. Check the pip error above.' }
-        $backendPort, $chromeCdp = & $python -B -c $probe
+        $backendPort, $chromeCdp, $apiVersion, $authMode, $browserEngine, $browserInstalled = & $python -B -c $probe
     }
     if ($LASTEXITCODE -ne 0) {
         throw 'The backend could not load. Check the project Python environment and .env settings.'
+    }
+    if ($RequireLocal -and $authMode -ne 'local') {
+        throw 'The input-folder command requires AUTH_MODE=local. Use the signed-in web workspace for private batches.'
     }
 
     $backendUrl = "http://127.0.0.1:$backendPort"
     if ($chromeCdp -eq '1') {
         $debugUrl = 'http://127.0.0.1:9222/json/version'
+        $ready = $false
         try {
-            $null = Invoke-RestMethod -Uri $debugUrl -TimeoutSec 2 -ErrorAction Stop
-        } catch {
+            $ready = [bool](Invoke-RestMethod -Uri $debugUrl -TimeoutSec 2 -ErrorAction Stop).webSocketDebuggerUrl
+        } catch { }
+        if (-not $ready) {
+            $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+            $chrome = @(
+                "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+                "$programFilesX86\Google\Chrome\Application\chrome.exe"
+                "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
+            ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not $chrome) {
+                throw 'Install Google Chrome, or set TRANSLATION_CHROME_CDP=false in .env to use the configured Playwright browser.'
+            }
             $profileDir = Join-Path $projectRoot '.local\translate-chrome'
             $arguments = @('--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9222',
                 ('--user-data-dir="' + $profileDir + '"'), '--no-first-run', '--no-default-browser-check', 'about:blank')
-            Start-Process -FilePath "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" -ArgumentList $arguments -WindowStyle Hidden -ErrorAction Stop
-            $ready = $false
+            Start-Process -FilePath $chrome -ArgumentList $arguments -WindowStyle Hidden -ErrorAction Stop
             foreach ($attempt in 1..20) {
                 try {
                     $ready = [bool](Invoke-RestMethod -Uri $debugUrl -TimeoutSec 1 -ErrorAction Stop).webSocketDebuggerUrl
@@ -71,8 +96,12 @@ print(int(SETTINGS.chrome_cdp))
             }
             if (-not $ready) { throw 'Could not reach the dedicated Chrome instance on port 9222.' }
         }
+    } elseif ($browserInstalled -ne '1') {
+        Write-Output "Installing Playwright $browserEngine..."
+        & $python -m playwright install $browserEngine
+        if ($LASTEXITCODE -ne 0) { throw "Could not install Playwright ${browserEngine}. Check the error above." }
     }
-    if (Test-TranslationBackend $backendUrl) {
+    if (Test-TranslationBackend $backendUrl $apiVersion) {
         Write-Output "Image Text Translate is already running at $backendUrl."
         Write-Output "API docs are available at $backendUrl/docs"
         exit 0
@@ -96,7 +125,7 @@ print(int(SETTINGS.chrome_cdp))
         $backend = Start-Process @startOptions
         $deadline = [datetime]::UtcNow.AddSeconds(30)
         do {
-            if (Test-TranslationBackend $backendUrl) {
+            if (Test-TranslationBackend $backendUrl $apiVersion) {
                 Write-Output "Image Text Translate is ready at $backendUrl."
                 exit 0
             }

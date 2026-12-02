@@ -1,47 +1,55 @@
 # Image Text Translate
 
-Local Windows batch translation with n8n, FastAPI, Playwright, Firefox, and SQLite. Add JPG, JPEG, PNG, or WebP images to the input folder. The API supports automatic detection or an explicit source language. The default target is English.
+Translate text inside JPG, JPEG, PNG, and WebP images. Next.js provides the workspace, FastAPI queues the jobs, Playwright runs Google Translate in a browser, and SQLite records progress, reviews, and history. You can submit jobs through the workspace, a Windows input-folder command, the API, or the optional n8n workflow.
 
-## Install and start
+## Start on Windows
 
-Use PowerShell from this project folder. Install the Python dependencies and the Firefox build managed by Playwright.
+Install Python 3.13 with the Windows Python launcher and Node.js 24 with npm. The following commands use the existing project-root `.env` or create one for a fresh, single-user workspace.
 
 ```powershell
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m playwright install firefox
-npm.cmd install --global n8n@2
+if (-not (Test-Path -LiteralPath .env)) {
+    Set-Content -LiteralPath .env -Encoding ascii -Value @(
+        'AUTH_MODE=local'
+        'TRANSLATION_HEADLESS=true'
+        'TRANSLATION_DEBUG=false'
+    )
+}
+.\translate_images.cmd
 ```
 
-To use the n8n editor, start the backend in one terminal and n8n in another.
+Double-clicking `translate_images.cmd` does the same thing. The launcher installs missing dependencies, starts or reuses FastAPI and Next.js, and opens [Image Translate](http://127.0.0.1:3000). The first launch needs internet access to download dependencies and the configured Playwright browser. Check `.local/` for startup logs. For a visible server console or to restart services after changing `.env`, run each command in its own PowerShell window and stop it with Ctrl+C.
 
 ```powershell
 .\translate_images.cmd backend
 ```
 
 ```powershell
-.\translate_images.cmd n8n
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run dev
 ```
 
-The backend status is available at [127.0.0.1:8000/health](http://127.0.0.1:8000/health). The API interface is at [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). The n8n launcher reuses the running editor or an existing local profile. A fresh setup stores its n8n profile in `.local/.n8n/`. Set `N8N_USER_FOLDER` to choose a profile explicitly.
+If a virtual environment copied from another computer fails to start, close the services, rename `.venv`, and run the launcher again. It creates a fresh environment in this folder. If a background instance is already listening, stop the old process before restarting it. The backend exposes [health status](http://127.0.0.1:8000/health) and [interactive API docs](http://127.0.0.1:8000/docs).
+
+### Restore a copied workspace
+
+Keep the project-root `.env`, `data/`, and `.local/translation-state/` together. If `DATA_DIR` points outside this checkout, update it to an existing restored folder. The matching state directory lives under `.local/translation-state/<data folder name>/` alongside that data folder. Restore the SQLite state and its corresponding image folders together with the backend stopped. A copied output folder by itself does not restore batch history. For signed-in history, use the same Supabase project and account. If Windows reports missing paths while copying inputs or saving results, use a shorter parent path for the project or `DATA_DIR`.
 
 ## Run a batch
 
 ### Run in the browser
 
-Double-click `translate_images.cmd` to start the native backend and frontend and open http://127.0.0.1:3000. Allow this origin and its /api/auth/callback URL in Supabase.
-
-```powershell
-.\translate_images.cmd
-```
-
-`translate_images.cmd frontend` also opens the browser UI.
+1. Open the workspace. Sign in if your `.env` uses Supabase.
+2. Add images or a folder using the picker, drag and drop, or paste from the clipboard. Select the source language or use automatic detection, then choose the target language.
+3. Submit the batch. FastAPI snapshots the originals, queues the images and processes one at a time. The worker uploads each image to Google Translate, downloads the candidate, and checks that the image matches the translated preview.
+4. Compare each candidate with the original. Approve or reject it, or mark the original as already in the target language when applicable.
+5. Download individual PNGs, a ZIP, or the CSV report. Use **History** to reopen a batch. A paused batch shows the reason and can be resumed from the workspace.
 
 ### Enable sign-in
 
 Add these settings to the project's existing `.env`. Use an HTTPS Supabase project URL and its publishable key.
 
 ```dotenv
+AUTH_MODE=supabase
 SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 SUPABASE_PUBLISHABLE_KEY=sb_publishable_YOUR_KEY
 APP_ORIGIN=http://127.0.0.1:3000
@@ -79,13 +87,13 @@ For shared hosting, publish the Next.js app over HTTPS and keep FastAPI and n8n 
 
 ### Run an input-folder batch from PowerShell
 
-Put your images in `data/input/`, then run this from the project folder.
+Set `AUTH_MODE=local` in `.env`, restart the backend if it is running, and put the images in `data/input/`. Run this from the project folder.
 
 ```powershell
 .\translate_images.cmd batch
 ```
 
-The launcher starts or reuses the backend, detects the source language automatically, and translates to English. It shows progress and a CSV report link, then opens `data/translated_png/` with a PNG copy of each translated image from that batch. Its PowerShell helpers are in `scripts/`.
+The launcher starts or reuses the backend, detects the source language automatically, and uses `DEFAULT_TARGET_LANGUAGE` (English by default). It shows progress and a CSV report link, then opens `data/translated_png/` with PNG copies of the results, including candidates awaiting review. Review candidates in the web workspace or through the API before publishing them.
 
 - `data/input/` holds originals.
 - `data/output/` holds approved results in their saved formats.
@@ -95,11 +103,15 @@ The backend stores its working files under `.local/translation-state/data/` and 
 
 ### Run from n8n
 
+Install n8n separately with `npm.cmd install --global n8n@2`. Start `translate_images.cmd backend` in one PowerShell window and `translate_images.cmd n8n` in another. The n8n editor binds to loopback. On first visit, create its owner account. A new setup normally stores its n8n profile in `.local/.n8n/`. Set `N8N_USER_FOLDER` to choose a profile explicitly.
+
 1. Confirm your intended use of Google Translate and that the images can be uploaded to Google.
 2. Put the images directly in data/input/. A run accepts up to 100 images by default. Use the API's files field to select a subset when there are more than 100.
 3. Open [n8n](http://localhost:5678) and use the workflow editor's **Import from File** menu to open `workflows/image_translation.json`. The exported workflow is named **Image_Translate**. [n8n import instructions](https://docs.n8n.io/build/manage-workflows/export-and-import)
 4. The pilot selects `ad_1.jpg`, detects its source language, and translates to English. In **Edit Fields**, set `files` to the exact filenames for this run. Set `process_all_inputs` to `true` only for an intentional run of the entire input folder within the batch limit. Use `source_language` and `target_language` to choose the languages.
-5. Click **Execute workflow**. **Edit Fields1** shows the batch status, counts, and report links. Its `image_results` output includes candidate and review links, browser screenshots, and per-image errors. n8n flags failed images, paused batches, and polling timeouts as errors. The wait limit is five minutes per image with a minimum of 15 minutes. After a polling timeout, the batch status URL still shows the backend's progress. If you change the backend port, update the URLs in **HTTP Request**, **HTTP Request1**, and **HTTP Request2** before executing.
+5. Click **Execute workflow**. **Edit Fields1** shows the batch status, counts, and report links. Its `image_results` output includes candidate and review links, browser screenshots, and per-image errors. n8n flags failed images, paused batches, and polling timeouts as errors. The wait limit is five minutes per image with a minimum of 15 minutes. After a polling timeout, the batch status URL still shows the backend's progress. If you change the backend port, update the URLs in **HTTP Request**, **HTTP Request1**, and **HTTP Request2**. The polling node uses the batch status URL returned by FastAPI.
+
+The imported workflow uses the local input folder in `AUTH_MODE=local`. For a signed-in workspace, upload inputs through `POST /upload` as the same member, use the saved filenames, and attach an n8n Header Auth credential containing a current `Authorization: Bearer <access token>` to the input listing, batch submission, and polling requests. Review and download private results through the signed-in web workspace.
 
 A local API request can run a batch without opening n8n.
 
@@ -156,12 +168,15 @@ Edit `.env` in the project folder to change settings. On a fresh setup, create `
 | --- | --- |
 | DATA_DIR | data |
 | BACKEND_PORT | 8000 |
+| APP_ORIGIN | http://127.0.0.1:3000 |
+| AUTH_MODE | supabase |
 | DEFAULT_TARGET_LANGUAGE | en |
 | MAX_BATCH_SIZE | 100 |
 | TRANSLATION_TIMEOUT_SECONDS | 90 |
 | TRANSLATION_MAX_ATTEMPTS | 3 |
 | TRANSLATION_RETRY_DELAY_SECONDS | 5 |
 | TRANSLATION_HEADLESS | false |
+| TRANSLATION_BROWSER | firefox (or chromium) |
 | TRANSLATION_CHROME_CDP | false |
 | TRANSLATION_DEBUG | true |
 | TRANSLATION_NETWORK_DEBUG | false (enable for browser network event types, HTTP status and hostnames) |
@@ -173,10 +188,23 @@ $profileDir = Join-Path $PWD '.local\translate-chrome'
 & "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 "--user-data-dir=$profileDir"
 ```
 
+## Hosted pilot
+
+The Cloudflare Worker serves the frontend and calls the FastAPI service on Render. The Render Blueprint uses the native Python runtime and runs a headless Chromium startup check during the build. For an existing Render service, sync the Blueprint or update its runtime, build command, and start command in the dashboard. The free Render service has temporary storage. Use persistent storage for any workspace whose images or history must survive a restart.
+
+Set the public frontend URL as `APP_ORIGIN` and add its `/api/auth/callback` URL to Supabase. Keep the Supabase secret key in the Render service settings if you use account administration. The Worker needs the backend URL, Supabase URL, and publishable key.
+
 ## Test
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\python.exe -m pip install -r requirements-test.txt
+.\.venv\Scripts\python.exe -m playwright install firefox
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run test
+npm.cmd --prefix frontend run build
+$env:IMAGE_TRANSLATE_RUN_BROWSER_TESTS = 'true'
+.\.venv\Scripts\python.exe -m pytest -q tests
 ```
 
 The browser tests run Firefox against a local mock site with synthetic images. Run a small permitted pilot with representative ads to verify the live website, rendering quality, and throughput.

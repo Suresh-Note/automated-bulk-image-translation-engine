@@ -1,5 +1,21 @@
 # Image Translate test report
 
+## Native workflow verification on December 2, 2026
+
+| Check | Result |
+| --- | --- |
+| Pytest on Windows, including the production browser workflows | 75 passed |
+| Frontend component tests | 13 passed |
+| Backend statement coverage | 86% |
+| Frontend ESLint, TypeScript, and production build | Passed |
+| Windows launcher | Started FastAPI and Next.js, reused both on a repeat launch, and served the local workspace |
+| Native Chrome CDP | Uploaded a generated fixture, verified its translated preview, and saved the download |
+| n8n 2.49.7 | Imported and ran the workflow, reached review, approved the result, and downloaded the approved ZIP |
+
+The browser checks used a simulated translation provider and a local identity provider. Hosted Supabase and live Google Translate were outside this test run.
+
+## November 28 baseline
+
 November 28, 2026 · Backend 0.4.3 · Windows
 
 The local regression and load tests used generated images, disposable SQLite workspaces, a simulated translation provider, and a local HTTPS identity provider. Locust exercised FastAPI directly over loopback. Playwright exercised the production Next.js build through the browser.
@@ -48,7 +64,7 @@ The n8n regression checks the exported workflow graph. Its HTTP nodes target loc
 
 ## Live Linux worker release check
 
-On December 1, 2026, the local Linux backend ran headless Firefox against Google Translate using the current translator code. The test used explicit source languages and an empty output directory.
+On December 1, 2026, a previous Linux backend run used headless Firefox against Google Translate. The test used explicit source languages and an empty output directory.
 
 | Input | Languages | Observed result |
 |---|---|---|

@@ -25,7 +25,7 @@ def workspace():
     if os.getenv("IMAGE_TRANSLATE_RUN_BROWSER_TESTS") != "true":
         pytest.skip("Set IMAGE_TRANSLATE_RUN_BROWSER_TESTS=true after building the frontend")
     frontend = Path.cwd() / "frontend"
-    assert (frontend / ".next" / "BUILD_ID").is_file(), "Run npm.cmd --prefix frontend run build first"
+    assert (frontend / ".next" / "BUILD_ID").is_file(), "Build the frontend with npm before running browser tests"
     with running_stage(3) as (folder, stage, _):
         with socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -35,9 +35,9 @@ def workspace():
                    AUTH_REQUIRE_MFA="false", AUTH_GOOGLE_ENABLED="false", AUTH_TURNSTILE_SITE_KEY="",
                    SUPABASE_URL=stage["auth"], SUPABASE_PUBLISHABLE_KEY="sb_publishable_staging",
                    SUPABASE_SECRET_KEY="", NODE_EXTRA_CA_CERTS=stage["certificate"], DATA_DIR=stage["data_dir"],
-                   BACKEND_PORT=stage["backend"].rsplit(":", 1)[1])
+                   BACKEND_URL=stage["backend"])
         log = folder / "frontend.log"
-        command = ["node.exe", "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", str(frontend_port)]
+        command = ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", str(frontend_port)]
         with log.open("w", encoding="utf-8") as output, subprocess.Popen(command, cwd=frontend, env=env, stdout=output, stderr=output) as server:
             try:
                 deadline = monotonic() + 15
