@@ -7,6 +7,7 @@ Translate the text in a folder of images, review each result alongside the origi
 ![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
 ![FastAPI backend](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+[![n8n workflow](https://img.shields.io/badge/n8n-Workflow-EA4B71?style=for-the-badge&logo=n8n&logoColor=white)](#run-from-n8n)
 ![Playwright 1.65](https://img.shields.io/badge/Playwright-1.65-2E7D32?style=for-the-badge)
 ![SQLite storage](https://img.shields.io/badge/SQLite-Storage-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
 [![Application and browser tests](https://img.shields.io/github/actions/workflow/status/Suresh-Note/automated-bulk-image-translation-engine/ci.yml?branch=main&style=for-the-badge&label=Tests&logo=githubactions&logoColor=white)](https://github.com/Suresh-Note/automated-bulk-image-translation-engine/actions/workflows/ci.yml)
@@ -133,6 +134,8 @@ The launcher starts or reuses the backend, detects the source language automatic
 The backend stores its working files under `.local/translation-state/data/` and moves earlier working files there on startup. Review status is available through the batch report.
 
 ### Run from n8n
+
+Import the [image translation workflow](workflows/image_translation.json) to submit a batch to FastAPI and track its progress in n8n.
 
 Install n8n separately with `npm.cmd install --global n8n@2`. Start `translate_images.cmd backend` in one PowerShell window and `translate_images.cmd n8n` in another. The n8n editor binds to loopback. On first visit, create its owner account. A new setup normally stores its n8n profile in `.local/.n8n/`. Set `N8N_USER_FOLDER` to choose a profile explicitly.
 
