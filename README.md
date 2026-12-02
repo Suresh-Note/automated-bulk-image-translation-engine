@@ -1,6 +1,17 @@
-# Automated Bulk Image Translation Engine
+# 🌐 Automated Bulk Image Translation Engine
 
-Image Text Translate turns a folder of JPG, JPEG, PNG, or WebP images into translated images you can review and download. Choose a target language in the Next.js workspace. FastAPI queues the batch, a Playwright browser sends each image to Google Translate, and SQLite saves progress so you can return to the batch later.
+Translate the text in a folder of images, review each result alongside the original, and download the approved translations as PNGs.
+
+🚀 **[Open workspace preview →](https://automated-bulk-image-translation-engine.ksrsuresh123.workers.dev)**
+
+![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![FastAPI backend](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![Playwright 1.65](https://img.shields.io/badge/Playwright-1.65-2E7D32?style=for-the-badge)
+![SQLite storage](https://img.shields.io/badge/SQLite-Storage-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
+[![Application and browser tests](https://img.shields.io/github/actions/workflow/status/Suresh-Note/automated-bulk-image-translation-engine/ci.yml?branch=main&style=for-the-badge&label=Tests&logo=githubactions&logoColor=white)](https://github.com/Suresh-Note/automated-bulk-image-translation-engine/actions/workflows/ci.yml)
+
+The workspace accepts JPG, JPEG, PNG, and WebP images. FastAPI queues the batch, Playwright sends each image to Google Translate, and SQLite saves progress so you can return to the batch later.
 
 [Start on Windows](#start-on-windows) · [Move a workspace to another PC](#move-a-workspace-to-another-pc) · [Run a batch](#run-a-batch) · [Deploy to the cloud](#deploy-to-the-cloud) · [Run tests](#test)
 
