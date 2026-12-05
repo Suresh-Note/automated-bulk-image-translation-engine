@@ -28,7 +28,8 @@ type HistoryProps = {
 
 function HistoryList({ selectedId, blocked, onSelect }: HistoryProps) {
   const [page, setPage] = useState<HistoryPage | null>(null);
-  const [request, setRequest] = useState<{ before: string | null }>({ before: null });
+  const [text, setText] = useState("");
+  const [request, setRequest] = useState<{ before: string | null; q: string }>({ before: null, q: "" });
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState("");
   const [opening, setOpening] = useState<string | null>(null);
@@ -37,8 +38,10 @@ function HistoryList({ selectedId, blocked, onSelect }: HistoryProps) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const query = request.before ? "?before=" + request.before : "";
-    void getJson<HistoryPage>(translationApi + "/history" + query, { signal: controller.signal })
+    const query = new URLSearchParams();
+    if (request.before) query.set("before", request.before);
+    if (request.q) query.set("q", request.q);
+    void getJson<HistoryPage>(translationApi + "/history" + (query.size ? "?" + query : ""), { signal: controller.signal })
       .then((next) => {
         if (controller.signal.aborted) return;
         setPage((previous) => request.before && previous
@@ -56,10 +59,11 @@ function HistoryList({ selectedId, blocked, onSelect }: HistoryProps) {
 
   useEffect(() => () => openRequest.current?.abort(), []);
 
-  function loadPage(before: string | null) {
+  function loadPage(before: string | null, q = request.q) {
     setListError("");
     setLoading(true);
-    setRequest({ before });
+    if (!before) setPage(null);
+    setRequest({ before, q });
   }
 
   async function openBatch(id: string) {
@@ -84,8 +88,19 @@ function HistoryList({ selectedId, blocked, onSelect }: HistoryProps) {
   return (
     <div className="min-h-0 space-y-3 overflow-y-auto p-4 sm:px-5" aria-busy={loading || Boolean(opening)}>
       {blocked && <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">{blocked}</p>}
+      <form role="search" className="flex gap-2" onSubmit={event => { event.preventDefault(); loadPage(null, text.trim()); }}>
+        <input type="search" aria-label="Search history by filename" placeholder="Search by image filename"
+          maxLength={255} value={text} onChange={event => setText(event.target.value)}
+          className="min-w-0 flex-1 rounded-md border bg-background px-2 text-sm" />
+        <Button type="submit" variant="outline" size="sm">Search</Button>
+        {request.q && <Button type="button" variant="ghost" size="sm" onClick={() => {
+          setText(""); loadPage(null, "");
+        }}>Clear</Button>}
+      </form>
       {openError && <p role="alert" className="text-sm text-destructive">{openError}</p>}
-      {page?.batches.length === 0 && <p className="text-sm text-muted-foreground">Your batches will appear here after you submit images.</p>}
+      {page?.batches.length === 0 && <p className="text-sm text-muted-foreground">
+        {request.q ? "No saved batches contain a matching filename." : "Your batches will appear here after you submit images."}
+      </p>}
       {page && page.batches.length > 0 && (
         <ul className="divide-y overflow-hidden rounded-lg border" aria-label="Saved batches">
           {page.batches.map((entry) => {

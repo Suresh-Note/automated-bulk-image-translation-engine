@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ClipboardPaste, CloudUpload, FileImage, FolderOpen, Languages, LoaderCircle, LogOut, X } from "lucide-react";
 import { BatchHistory } from "@/components/batch-history";
+import { WorkspaceTools } from "@/components/workspace-tools";
 import { BatchResults } from "@/components/batch-results";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -427,6 +428,13 @@ export function ImageTranslator({ account }: { account?: Account }) {
             <LanguageField value={target} onChange={setTarget} disabled={busy || reading || (resumeSelection && !!files.length)} />
           </div>
 
+          <WorkspaceTools source={source} target={target} version={settingsVersion}
+            disabled={busy || reading || restoring || (resumeSelection && !!files.length)}
+            apply={pair => { setSource(pair.source); setTarget(pair.target); }}
+            onUpdate={updated => {
+              setBatch(current => current?.id === updated.id ? updated : current);
+              setHistoryBatch(current => current?.id === updated.id ? updated : current);
+            }} />
           <input ref={input} type="file" accept=".jpg,.jpeg,.png,.webp" className="sr-only"
             tabIndex={-1} multiple disabled={uploadDisabled} aria-label="Image files"
             onChange={(event) => {

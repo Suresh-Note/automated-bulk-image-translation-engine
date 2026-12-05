@@ -186,6 +186,17 @@ test("reconnects to the same batch after a progress outage", async () => {
   expect(submissions).toBe(1);
 }, 12000);
 
+test("searches saved batches by filename and clears the search", async () => {
+  const fetch = backend(url => url.startsWith(api + "/history") ? response({ batches: [], next: null }) : undefined);
+  const user = await openWorkspace();
+  await user.click(screen.getByRole("button", { name: "Translation history" }));
+  await user.type(screen.getByRole("searchbox", { name: "Search history by filename" }), "page 2{Enter}");
+  expect(await screen.findByText("No saved batches contain a matching filename.")).toBeDefined();
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/history?q=page+2"))).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  expect(await screen.findByText(/appear here after you submit/)).toBeDefined();
+});
+
 test("opens private history and toggles light and dark mode", async () => {
   backend((url) => url === api + "/history" ? response({ batches: [], next: null }) : undefined);
   const user = await openWorkspace();

@@ -12,6 +12,44 @@ from backend.main import BatchRequest, BatchService
 from backend.utils import sha256_file
 
 
+def test_history_filename_search_checks_every_image_and_preserves_owner_and_cursor(tmp_path):
+    db = Database(tmp_path / "history.db")
+    db.initialize()
+    for batch_id, owner in (("old", "me"), ("other", "elsewhere"), ("new", "me")):
+        db.create_batch(batch_id, "en", None, "{}", [("cover.png", "a"), ("Straße_50%.png", "b")],
+                        batch_id, owner=owner)
+    page = db.list_batches(1, owner="me", query="STRASSE_50%")
+    assert [(b["id"], b["first_filename"], b["total"]) for b in page] == [("new", "Straße_50%.png", 2)]
+    assert [b["id"] for b in db.list_batches(5, "new", "me", "50%")] == ["old"]
+    assert db.list_batches(5, owner="me", query="missing") == []
+
+
+def test_inbox_usage_and_presets_are_private_and_persist(tmp_path):
+    db = Database(tmp_path / "tools.db")
+    db.initialize()
+    for batch_id, owner in (("a", "one"), ("b", "one"), ("other", "two"), ("expired", "one")):
+        db.create_batch(batch_id, "en", None, "{}", [("a.png", "a"), ("b.png", "b")], batch_id, owner=owner)
+    with db._transaction(write=True) as connection:
+        connection.execute("UPDATE jobs SET status='needs_review'")
+        connection.execute("UPDATE jobs SET status='reused' WHERE batch_id='a' AND position=1")
+        connection.execute("UPDATE jobs SET status='failed' WHERE batch_id='b' AND position=2")
+        connection.execute("UPDATE batches SET created_at=0, artifacts_expired_at=1 WHERE id='expired'")
+    first = db.review_inbox("one", limit=1)
+    second = db.review_inbox("one", first["next"], limit=1)
+    assert [(p["items"][0]["batch_id"], p["items"][0]["position"]) for p in (first, second)] == [("a", 2), ("b", 1)]
+    assert second["next"] is None
+    usage = db.monthly_usage("one")
+    assert [usage[k] for k in ("submitted", "translated", "approved", "failed")] == [4, 3, 1, 1]
+    for _ in range(2):
+        db.update_preset("one", "auto", "en", False)
+    db.initialize()
+    assert db.presets("one") == [{"source": "auto", "target": "en"}]
+    db.update_preset("two", "auto", "en", True)
+    assert db.presets("two") == [] and db.presets("one")
+    db.update_preset("one", "auto", "en", True)
+    assert db.presets("one") == []
+
+
 def test_estimate_uses_completed_work_and_hides_on_pause(tmp_path):
     service = BatchService(Settings(data_dir=tmp_path / "data"))
     service.initialize().close()

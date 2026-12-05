@@ -72,6 +72,12 @@ CREATE TABLE IF NOT EXISTS queue_turns (
     owner_id TEXT PRIMARY KEY,
     last_turn INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS language_presets (
+    owner_id TEXT NOT NULL,
+    source TEXT NOT NULL COLLATE NOCASE,
+    target TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY(owner_id, source, target)
+);
 """
 
 
@@ -711,18 +717,55 @@ class Database:
                 (source_hash, target, source, owner),
             ).fetchone()
 
-    def list_batches(self, limit: int, before: str | None = None, owner: str = "") -> list[dict]:
+    def review_inbox(self, owner: str, cursor: str | None = None, limit: int = 25) -> dict:
+        batch_id, position = cursor.split(":") if cursor else ("", "0")
         with self._transaction() as connection:
+            rows = [dict(row) for row in connection.execute(
+                """SELECT j.batch_id, j.position, j.filename, b.source_language, b.target_language
+                   FROM jobs j JOIN batches b ON b.id=j.batch_id WHERE b.owner_id=?
+                   AND b.artifacts_expired_at IS NULL AND j.status='needs_review'
+                   AND (j.batch_id, j.position) > (?, ?) ORDER BY j.batch_id, j.position LIMIT ?""",
+                (owner, batch_id, int(position), limit + 1))]
+        page = rows[:limit]
+        return {"items": page, "next": f"{page[-1]['batch_id']}:{page[-1]['position']}" if len(rows) > limit else None}
+
+    def monthly_usage(self, owner: str) -> dict:
+        start = month_start()
+        with self._transaction() as connection:
+            counts = dict(connection.execute(
+                """SELECT j.status, count(*) FROM jobs j JOIN batches b ON j.batch_id=b.id
+                   WHERE b.owner_id=? AND b.created_at>=? GROUP BY j.status""", (owner, start)))
+        approved = counts.get("succeeded", 0) + counts.get("reused", 0)
+        return {"month": datetime.fromtimestamp(start, UTC).strftime("%Y-%m"), "submitted": sum(counts.values()),
+                "approved": approved, "translated": approved + counts.get("needs_review", 0),
+                "failed": counts.get("failed", 0)}
+
+    def presets(self, owner: str) -> list[dict]:
+        with self._transaction() as connection:
+            return [dict(row) for row in connection.execute(
+                "SELECT source, target FROM language_presets WHERE owner_id=? ORDER BY source, target", (owner,))]
+
+    def update_preset(self, owner: str, source: str, target: str, remove: bool) -> None:
+        with self._transaction(write=True) as connection:
+            sql = ("DELETE FROM language_presets WHERE owner_id=? AND source=? AND target=?" if remove else
+                   "INSERT OR IGNORE INTO language_presets(owner_id, source, target) VALUES (?, ?, ?)")
+            connection.execute(sql, (owner, source, target))
+
+    def list_batches(self, limit: int, before: str | None = None, owner: str = "", query: str = "") -> list[dict]:
+        with self._transaction() as connection:
+            connection.create_function("casefold", 1, str.casefold, deterministic=True)
             return [dict(row) for row in connection.execute(
                 """WITH cutoff AS (SELECT created_at FROM batches WHERE id = :before AND owner_id = :owner)
                    SELECT b.id, b.source_language, b.target_language, b.status,
                           b.pause_reason, b.created_at, b.updated_at,
                           (SELECT COUNT(*) FROM jobs WHERE batch_id = b.id) AS total,
                           (SELECT filename FROM jobs WHERE batch_id = b.id
+                           AND (:query = '' OR instr(casefold(filename), :query) > 0)
                            ORDER BY position LIMIT 1) AS first_filename
                    FROM batches b LEFT JOIN cutoff ON 1 = 1
                    WHERE b.owner_id = :owner AND (:before IS NULL OR b.created_at < cutoff.created_at
                       OR (b.created_at = cutoff.created_at AND b.id > :before))
+                   AND (:query = '' OR first_filename IS NOT NULL)
                    ORDER BY b.created_at DESC, b.id LIMIT :limit""",
-                {"limit": limit, "before": before, "owner": owner},
+                {"limit": limit, "before": before, "owner": owner, "query": query.strip().casefold()},
             )]

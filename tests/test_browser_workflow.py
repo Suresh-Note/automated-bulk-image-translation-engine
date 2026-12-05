@@ -160,6 +160,45 @@ def test_member_translates_downloads_and_reopens_history(workspace, tmp_path):
         page.context.close()
 
 
+def test_review_inbox_notes_usage_and_saved_pair(workspace):
+    url, stage, browser = workspace
+    page = browser.new_page()
+    try:
+        page.goto(url)
+        assert sign_in(page, stage["users"][2]["email"], stage["password"]) == 200
+        page.get_by_role("button", name="Language presets").click()
+        page.get_by_role("button", name="Save current language pair").click()
+        pair = page.get_by_role("button", name="Detect language → English", exact=True)
+        expect(pair).to_be_visible()
+        page.get_by_role("combobox", name="Target language").click()
+        page.get_by_role("option", name="French").click()
+        pair.click()
+        expect(page.get_by_role("combobox", name="Target language")).to_have_text("English")
+        page.get_by_role("button", name="Remove Detect language → English").click()
+        expect(pair).to_have_count(0)
+        image = BytesIO()
+        Image.new("RGB", (24, 24), "red").save(image, format="PNG")
+        page.get_by_label("Image files").set_input_files({"name": "poster.png", "mimeType": "image/png", "buffer": image.getvalue()})
+        with page.expect_response(lambda r: r.url.endswith("/api/translate") and r.request.method == "POST") as submission:
+            page.get_by_role("button", name="Translate Images").click()
+        batch_id = submission.value.json()["id"]
+        expect(page.get_by_role("heading", name="Results")).to_be_visible(timeout=15000)
+        page.get_by_role("button", name="Review inbox").click()
+        page.get_by_role("region", name="Images awaiting review").get_by_role("button", name=re.compile("poster.png")).click()
+        dialog = page.get_by_role("dialog", name="poster.png")
+        note = "Wrong language, please retry"
+        dialog.get_by_label("Rejection note").press_sequentially(note)
+        dialog.get_by_role("button", name="Reject", exact=True).click()
+        expect(page.get_by_text("No images awaiting review.")).to_be_visible()
+        report = page.request.get(f"{url}/api/translate/{batch_id}/report")
+        assert list(csv.DictReader(StringIO(report.text())))[0]["review_note"] == note
+        page.get_by_role("button", name="Monthly usage").click()
+        expect(page.get_by_text("1 of 3,000 images submitted toward the monthly target")).to_be_visible()
+        assert page.request.get(url + "/api/translate/monthly-usage").json()["failed"] == 1
+    finally:
+        page.context.close()
+
+
 def test_admin_browser_dashboard_and_password_recovery(workspace):
     url, stage, browser = workspace
     admin = browser.new_page()

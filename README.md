@@ -80,6 +80,14 @@ For a manual move, copy these files together.
 
 The default batch limit is 100 images with up to 128 MiB of image data per upload.
 
+To find an older translation, open **History**, enter part of an image filename, and select **Search**. Results show the first matching filename in each of your batches, newest first. **Load older batches** continues the same search.
+
+**Review inbox** lists images awaiting your decision across all your batches. Select a filename to compare the original and translation. Before choosing **Reject**, you can enter a reason of up to 500 characters. The batch CSV includes it in the `review_note` column.
+
+**Monthly usage** shows submissions for the current UTC month, their current outcomes, and progress toward 3,000 submissions. Translated includes images awaiting review and approved results, including approved reuses. The target is independent of your account quota.
+
+**Language presets** saves the selected source and target in your workspace. Click a saved pair to apply it or **Remove** to delete it. Presets are stored in SQLite and travel with a workspace backup.
+
 **Resume a folder upload.** Set the source and target languages, choose **Resume folder**, and select the folder. The app compares image contents with your workspace history, lists earlier submissions, and selects missing images that fit the current quota and batch limits. Expired, failed, cancelled, or removed images can be submitted again. Click **Translate Images** to submit the selection in groups of ten. Each accepted group appears in History. After an interruption, select the folder again to continue. Use **Choose folder** for a single ordinary batch.
 
 **Estimate and review.** During processing, the workspace estimates remaining time from recent image completions in the same batch. A pause shows its reason. In a review dialog, choose **Compare original** to see both images. Zoom and scroll either pane to inspect the same area. Press **A** to approve, **R** to reject, or the left and right arrow keys to navigate. A saved decision advances to the next image awaiting review.

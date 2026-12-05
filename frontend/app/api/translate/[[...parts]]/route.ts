@@ -23,6 +23,11 @@ async function readTranslation(request: Request, { params }: Context) {
     const { parts = [] } = await params;
     const { backend } = await projectSettings();
     const { request: api } = await authorizedBackend(backend, await authSettings());
+    if (parts.length === 1 && ["review-inbox", "monthly-usage", "language-presets"].includes(parts[0])) {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      const query = parts[0] === "review-inbox" && cursor ? "?" + new URLSearchParams({ cursor }) : "";
+      return Response.json(await (await api("/" + parts[0] + query)).json());
+    }
     if (parts.length === 0) {
       const response = await api("/inputs");
       const settings = await response.json();
@@ -35,13 +40,17 @@ async function readTranslation(request: Request, { params }: Context) {
       return Response.json({ batch: publicBatch(await latest.json()) });
     }
     if (parts.length === 1 && parts[0] === "history") {
-      const before = new URL(request.url).searchParams.get("before");
+      const params = new URL(request.url).searchParams;
+      const before = params.get("before");
+      const filename = params.get("q")?.trim();
+      if (filename && filename.length > 255) throw new ApiError("Search text is too long.", 400);
       if (before !== null && !/^[a-f0-9]{32}$/.test(before)) {
         throw new ApiError("Invalid history cursor.", 400);
       }
       const pageSize = 15;
       const query = new URLSearchParams({ limit: String(pageSize + 1) });
       if (before) query.set("before", before);
+      if (filename) query.set("q", filename);
       const rows: BatchSummary[] = await (await api("/batches?" + query)).json();
       const batches = rows.slice(0, pageSize).map(({ id, source_language, target_language, status, total, created_at, first_filename }) => ({
         id, source_language, target_language, status, total, created_at, first_filename,
@@ -143,6 +152,12 @@ export async function POST(request: Request, { params }: Context) {
     const { request: api } = await authorizedBackend(backend, auth);
     if (parts.length) {
       const [id, action] = parts;
+      if (parts.length === 1 && id === "language-presets") {
+        const response = await api("/language-presets", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: await request.text(),
+        });
+        return Response.json(await response.json(), { headers: privateHeaders });
+      }
       if (parts.length === 1 && id === "check-uploads") {
         const response = await api("/uploads/check", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: await request.text(),
@@ -153,7 +168,7 @@ export async function POST(request: Request, { params }: Context) {
         const body = await request.json().catch(() => null);
         if (!["approve", "reject"].includes(body?.decision)) throw new ApiError("Invalid review decision.", 400);
         const response = await api(`/batches/${id}/images/${parts[2]}/review`, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision: body.decision }),
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision: body.decision, note: body.note }),
         });
         return Response.json(publicBatch(await response.json()), { headers: privateHeaders });
       }

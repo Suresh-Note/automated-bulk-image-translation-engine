@@ -45,14 +45,17 @@ const filters = [
   ["already_target", "Already in target language"],
 ] as const;
 
-export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (batch: Batch) => void }) {
+export function BatchResults({ batch, onUpdate, inbox }: {
+  batch: Batch; onUpdate: (batch: Batch) => void; inbox?: { position: number; close: () => void };
+}) {
   const [removing, setRemoving] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
-  const [position, setPosition] = useState<number | null>(null);
+  const [position, setPosition] = useState<number | null>(inbox?.position ?? null);
+  const [note, setNote] = useState("");
   const [expanded, setExpanded] = useState(false);
-  const [original, setOriginal] = useState(false);
+  const [original, setOriginal] = useState(Boolean(inbox));
   const [zoom, setZoom] = useState(1);
   const panes = useRef<(HTMLDivElement | null)[]>([]);
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
@@ -68,13 +71,14 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
     image.filename.toLowerCase().includes(query.trim().toLowerCase()) &&
     (image.output_path || ["failed", "cancelled", "already_target"].includes(image.status)),
   );
-  const reviewImages = visible.filter((image) => image.output_path);
+  const reviewImages = visible.filter((image) => image.output_path && (!inbox || image.position === inbox.position));
   const index = reviewImages.findIndex((image) => image.position === position);
   const preview = reviewImages[index];
 
   function openPreview(event: MouseEvent<HTMLButtonElement>, next: number) {
     trigger.current = event.currentTarget;
     setPosition(next);
+    setNote("");
     setExpanded(false);
     setZoom(1);
     setOriginal(false);
@@ -86,6 +90,7 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
     const next = reviewImages[index + offset];
     if (next) {
       setPosition(next.position);
+      setNote("");
       setFailedUrls([]);
       setDownloadError("");
     }
@@ -93,7 +98,7 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
 
   function navigate(event: KeyboardEvent) {
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || reviewing || removing || preparing) return;
-    if (event.target instanceof HTMLSelectElement) return;
+    if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement) return;
     if (preview?.status === "needs_review" && ["a", "r"].includes(event.key.toLowerCase())) {
       event.preventDefault();
       void review(event.key.toLowerCase() === "a" ? "approve" : "reject");
@@ -133,9 +138,11 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
     setDownloadError("");
     try {
       const updated = await getJson<Batch>(baseUrl + "/review/" + preview.position, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }),
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, note: decision === "reject" && note.trim() ? note.trim() : undefined }),
       });
       onUpdate(updated);
+      setNote("");
       const next = [...reviewImages.slice(index + 1), ...reviewImages.slice(0, index)]
         .find(image => updated.images.some(row => row.position === image.position && row.status === "needs_review"));
       setPosition(next?.position ?? null);
@@ -167,7 +174,8 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
   }
 
   return (
-    <section aria-labelledby="results-heading" className="space-y-3 border-t px-4 py-5 sm:px-5">
+    <>
+      {!inbox && <section aria-labelledby="results-heading" className="space-y-3 border-t px-4 py-5 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="results-heading" className="text-sm font-semibold">Results</h2>
@@ -251,11 +259,12 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
         })}
       </ul>
 
-      <Dialog.Root open={Boolean(preview)} onOpenChange={(open) => { if (!open) setPosition(null); }}>
+      </section>}
+      <Dialog.Root open={Boolean(preview)} onOpenChange={(open) => { if (!open) { setPosition(null); inbox?.close(); } }}>
         <Dialog.Portal>
           <Dialog.Overlay className="review-overlay" />
           <Dialog.Content className={"review-dialog " + (expanded ? "is-expanded" : "")}
-            onKeyDown={navigate} onCloseAutoFocus={(event) => { event.preventDefault(); trigger.current?.focus(); }}>
+            onKeyDown={navigate} onCloseAutoFocus={(event) => { if (trigger.current) { event.preventDefault(); trigger.current.focus(); } }}>
             <header className="flex items-start justify-between gap-2 border-b px-3 py-2.5 sm:px-4">
               <div className="min-w-0">
                 <Dialog.Title className="truncate text-sm font-semibold">{preview?.filename}</Dialog.Title>
@@ -296,6 +305,9 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
               })}
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2.5 sm:px-4">
+              {preview?.status === "needs_review" && <textarea aria-label="Rejection note" placeholder="Reason for rejection (optional)"
+                className="w-full rounded-md border bg-background px-2 py-1 text-sm" rows={1} maxLength={500}
+                value={note} disabled={reviewing} onChange={event => setNote(event.target.value)} />}
               <div className="flex gap-1.5">
                 <Button variant="outline" size="sm" disabled={index <= 0} onClick={() => move(-1)}>
                   <ChevronLeft aria-hidden="true" />Previous
@@ -324,6 +336,6 @@ export function BatchResults({ batch, onUpdate }: { batch: Batch; onUpdate: (bat
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-    </section>
+    </>
   );
 }

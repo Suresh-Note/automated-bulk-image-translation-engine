@@ -62,7 +62,7 @@ _EXPORTABLE = {"completed", "completed_with_errors"}
 _FINISHED = _EXPORTABLE | {"failed", "already_target", "cancelled"}
 MAX_UPLOAD_BYTES = 128 * 1024 * 1024
 UPLOAD_CHUNK_BYTES = 256 * 1024
-API_VERSION = "0.5.0"
+API_VERSION = "0.6.0"
 
 
 class BatchRequest(BaseModel):
@@ -75,6 +75,12 @@ class BatchRequest(BaseModel):
 class ImageReview(BaseModel):
     decision: Literal["approve", "reject", "already_target"]
     note: str = Field(default="", max_length=500)
+
+
+class LanguagePreset(BaseModel):
+    source: str = Field(max_length=64)
+    target: str = Field(max_length=64)
+    action: Literal["save", "remove"]
 
 
 class UploadCheck(BaseModel):
@@ -1072,13 +1078,35 @@ def create_app(settings: Settings = SETTINGS, translation_session=browser_sessio
         service.wake.set()
         return await asyncio.to_thread(service.snapshot, batch_id)
 
+    @private.get("/review-inbox")
+    def review_inbox(owner: Owner, cursor: str | None = Query(None, pattern=r"^[a-f0-9]{32}:[0-9]{1,4}$")) -> dict:
+        return batches().db.review_inbox(owner, cursor)
+
+    @private.get("/monthly-usage")
+    def monthly_usage(owner: Owner) -> dict:
+        return batches().db.monthly_usage(owner)
+
+    @private.get("/language-presets")
+    def language_presets(owner: Owner) -> list[dict]:
+        return batches().db.presets(owner)
+
+    @private.post("/language-presets")
+    def update_preset(request: LanguagePreset, owner: Owner) -> list[dict]:
+        try:
+            source, target = translation_languages(request.source, request.target)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        batches().db.update_preset(owner, source, target, request.action == "remove")
+        return batches().db.presets(owner)
+
     @private.get("/batches")
     def list_batches(
         owner: Owner,
         limit: int = Query(default=25, ge=1, le=100),
         before: str | None = Query(default=None, pattern=r"^[a-f0-9]{32}$"),
+        q: str = Query(default="", max_length=255),
     ) -> list[dict]:
-        return batches().db.list_batches(limit, before, owner)
+        return batches().db.list_batches(limit, before, owner, q)
 
     @private.get("/batches/{batch_id}")
     def get_batch(batch_id: str) -> dict:
