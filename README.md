@@ -142,7 +142,7 @@ The backend stores its working files under `.local/translation-state/data/` and 
 
 ### Run from n8n
 
-For a completion notification, set `notification_url` in **Edit Fields** to your JSON webhook receiver. The workflow makes one POST after terminal polling for each execution, including batches ready for review or finished with errors. The JSON includes `batch_id`, `status`, `ready_for_review`, `failed`, and `batch_url`. Set `workspace_url` to the frontend address your recipients can open. The link opens this batch after sign-in. Leave the URL empty to skip notifications. Review delivery errors in the n8n execution.
+For a completion notification, set `notification_url` in **Edit Fields** to your JSON webhook receiver. The workflow makes one POST after terminal polling for each execution, including batches ready for review or finished with errors. The JSON includes `batch_id`, `status`, `translated`, `ready_for_review`, `failed`, and `batch_url`. The translated count includes images awaiting review, approved translations, and reused translations. Set `workspace_url` to the frontend address your recipients can open. The link opens this batch after sign-in. Leave the URL empty to skip notifications. Review delivery errors in the n8n execution.
 
 Import the [image translation workflow](workflows/image_translation.json) to submit a batch to FastAPI and track its progress in n8n.
 

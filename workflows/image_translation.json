@@ -397,7 +397,7 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ { batch_id: $json.batch_id, status: $json.status, ready_for_review: $json.needs_review, failed: $json.failed, batch_url: $('Edit Fields').first().json.workspace_url.replace(/\\/$/, '') + '/?batch=' + $json.batch_id } }}",
+        "jsonBody": "={{ { batch_id: $json.batch_id, status: $json.status, translated: $json.needs_review + $json.succeeded + $json.reused, ready_for_review: $json.needs_review, failed: $json.failed, batch_url: $('Edit Fields').first().json.workspace_url.replace(/\\/$/, '') + '/?batch=' + $json.batch_id } }}",
         "options": {
           "timeout": 10000
         }
